@@ -41,7 +41,6 @@ public enum RoutingMode { SHORTEST, INDOOR_PREFERRED, STAIR_AVOIDANCE }
 | STAIR        | ×1.2     | ×1.2             | **×8.0**        |
 | ELEVATOR     | ×1.0     | ×1.0             | ×0.8            |
 | DOOR         | ×1.0     | ×1.0             | ×1.0            |
-| RAMP         | ×1.0     | ×1.0             | ×0.9            |
 
 - 시드 데이터로 검증 후 튜닝한다(상수는 한 곳에서 관리).
 

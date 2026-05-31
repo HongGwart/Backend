@@ -83,7 +83,7 @@ GET /api/route?fromPlaceId=101&toPlaceId=250&mode=INDOOR_PREFERRED
       "maxLat": 37.5527698, "maxLng": 126.9266102
     },
     "features": {                     // 선택된 경로상 시설 통과 횟수 (EdgeType에서 파생)
-      "stairs": 0, "elevators": 1, "ramps": 0, "doors": 2, "crosswalks": 1
+      "stairs": 0, "elevators": 1, "doors": 2, "crosswalks": 1
     }
   },
 
@@ -154,7 +154,7 @@ GET /api/route?fromPlaceId=101&toPlaceId=250&mode=INDOOR_PREFERRED
 
 - `distanceMeters`: 가중치 적용 전 raw weight(미터) 합. `durationSeconds`: 추정 보행 시간(거리 / 1.2 m/s).
 - `bound`: 전체 polyline을 감싸는 최소/최대 위경도(`{minLat,minLng,maxLat,maxLng}`). 클라이언트 지도 초기 줌/센터링용. (Naver의 `[lng,lat]` 배열 대신 우리 `{lat,lng}` 관례를 따른 객체 형태.)
-- `features`: 선택된 경로가 통과한 시설 횟수. `EdgeType`에서 집계 — `stairs`(STAIR), `elevators`(ELEVATOR), `ramps`(RAMP), `doors`(DOOR=실내외 경계 통과 수). `crosswalks`는 `edge.properties.crosswalk==true` 카운트(미모델링 시 0). Naver의 overpass/underpass/escalator/steppingstone은 본 도메인 비대상이라 제외.
+- `features`: 선택된 경로가 통과한 시설 횟수. `EdgeType`에서 집계 — `stairs`(STAIR), `elevators`(ELEVATOR), `doors`(DOOR=실내외 경계 통과 수). `crosswalks`는 `edge.properties.crosswalk==true` 카운트(미모델링 시 0). RAMP(경사로) 및 Naver의 overpass/underpass/escalator/steppingstone은 본 도메인 비대상이라 제외.
 
 **필드 의미 — from/to**
 

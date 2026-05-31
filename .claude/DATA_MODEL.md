@@ -93,9 +93,9 @@ CREATE TABLE edge (
   from_node_id  BIGINT NOT NULL REFERENCES node(id),
   to_node_id    BIGINT NOT NULL REFERENCES node(id),
   weight        DOUBLE PRECISION NOT NULL,         -- 미터 기반
-  edge_type     VARCHAR(20) NOT NULL,              -- CORRIDOR|OUTDOOR_PATH|STAIR|ELEVATOR|DOOR|RAMP
+  edge_type     VARCHAR(20) NOT NULL,              -- CORRIDOR|OUTDOOR_PATH|STAIR|ELEVATOR|DOOR
   bidirectional BOOLEAN NOT NULL DEFAULT true,
-  properties    JSONB NOT NULL DEFAULT '{}'        -- transport=STAIR|ELEVATOR|ESCALATOR 등
+  properties    JSONB NOT NULL DEFAULT '{}'        -- roadName/corridorName/crosswalk 등 (transport는 edge_type에서 도출)
 );
 CREATE INDEX idx_edge_from ON edge(from_node_id);
 CREATE INDEX idx_edge_to   ON edge(to_node_id);
@@ -106,7 +106,7 @@ CREATE INDEX idx_edge_to   ON edge(to_node_id);
 - **`PlaceKind`**: `BUILDING`, `ROOM`, `FACILITY`
 - **`NodeType`** (5개 고정): `WAYPOINT`, `JUNCTION`, `ENTRANCE`, `VERTICAL_LINK`, `POI`
   - 세부 속성(`isStair`, `isElevator`, `isEntrance`, `landmark`, `accessibility` 등)은 `properties` JSONB로 표현.
-- **`EdgeType`**: `CORRIDOR`, `OUTDOOR_PATH`, `STAIR`, `ELEVATOR`, `DOOR`, `RAMP`
+- **`EdgeType`**: `CORRIDOR`, `OUTDOOR_PATH`, `STAIR`, `ELEVATOR`, `DOOR`
 
 ### §3.1 층 간 이동 모델링
 

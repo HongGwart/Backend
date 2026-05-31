@@ -223,7 +223,7 @@ Edge
   to_node_id    FK -> Node
   weight        double            -- 거리(또는 소요시간) 기반
   edge_type     enum              -- CORRIDOR | OUTDOOR_PATH | STAIR
-                                  --  | ELEVATOR | DOOR | RAMP
+                                  --  | ELEVATOR | DOOR
   bidirectional boolean
   properties    JSONB
 ```
