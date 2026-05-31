@@ -69,29 +69,77 @@ GET /api/places/101
 
 #### `GET /api/route`
 
-```
+```jsonc
 GET /api/route?fromPlaceId=101&toPlaceId=250&mode=INDOOR_PREFERRED
 → 200
 {
   "summary": {
-    "distanceMeters": 320.5,
-    "estimatedSeconds": 280,
+    "distanceMeters": 450,            // 가중치 적용 전 raw weight(미터) 합
+    "durationSeconds": 418,           // 추정 보행 시간 (거리 / 1.2 m/s)
     "floorChanges": 1,
-    "mode": "INDOOR_PREFERRED"
+    "mode": "INDOOR_PREFERRED",
+    "bound": {                        // 경로 전체 바운딩 박스 (클라 지도 auto-fit)
+      "minLat": 37.5517275, "minLng": 126.922741,
+      "maxLat": 37.5527698, "maxLng": 126.9266102
+    },
+    "features": {                     // 선택된 경로상 시설 통과 횟수 (EdgeType에서 파생)
+      "stairs": 0, "elevators": 1, "ramps": 0, "doors": 2, "crosswalks": 1
+    }
   },
-  "from": { "placeId": 101, "entranceLabel": "정문", "nodeId": 551 },
-  "to":   { "placeId": 250, "entranceLabel": "후문", "nodeId": 902 },
+
+  "from": { "placeId": 101, "entranceLabel": "정문", "nodeId": 551, "multiEntrance": false },
+  "to":   { "placeId": 250, "entranceLabel": "후문", "nodeId": 902, "multiEntrance": true },
+
+  // (1) 렌더링용 전체 노드열 — 곡선 포함 모든 점 (점별 메타 보유)
   "polyline": [
-    { "lat": 37.0001, "lng": 127.0001, "floor": 1, "indoor": false }
+    { "lat": 37.5517275, "lng": 126.9266102, "floor": 1, "indoor": true }
+    // ... 모든 노드
   ],
+
+  // (2) 안내용 step — 의미 있는 지점만. 각 step은 표시할 지도 context를 보유
   "steps": [
-    { "type": "DEPART", "instruction": "공학관 정문에서 출발합니다", "polylineRange": [0, 0] },
-    { "type": "TURN_LEFT", "instruction": "좌회전 후 직진하세요", "polylineRange": [0, 12] },
-    { "type": "ENTER_BUILDING", "instruction": "공학관 안으로 들어가세요", "polylineRange": [12, 13] },
-    { "type": "FLOOR_CHANGE", "instruction": "엘리베이터로 5층까지 올라가세요",
+    {
+      "type": "DEPART",
+      "instruction": "공학관 정문에서 출발합니다",
+      "distanceMeters": 0, "durationSeconds": 0,
+      "polylineRange": [0, 0],
+      "context": { "indoor": true, "buildingPlaceId": 1, "buildingName": "공학관", "floor": 1 },
+      "road": null, "landmark": null
+    },
+    {
+      "type": "TURN_LEFT",
+      "instruction": "좌회전 후 직진하세요",
+      "distanceMeters": 202, "durationSeconds": 184,
+      "polylineRange": [1, 12],
+      "context": { "indoor": false, "buildingPlaceId": null, "buildingName": null, "floor": null },
+      "road": "와우산로",
+      "landmark": { "placeId": 320, "name": "다윈브이스토리미술학원", "lat": 37.5527532, "lng": 126.924372 }
+    },
+    {
+      "type": "ENTER_BUILDING",
+      "instruction": "본관 안으로 들어가세요",
+      "distanceMeters": 5, "durationSeconds": 4,
+      "polylineRange": [12, 13],
+      "context": { "indoor": true, "buildingPlaceId": 2, "buildingName": "본관", "floor": 1 },
+      "road": null, "landmark": null
+    },
+    {
+      "type": "FLOOR_CHANGE",
+      "instruction": "엘리베이터로 5층까지 올라가세요",
+      "distanceMeters": 0, "durationSeconds": 30,
+      "polylineRange": [13, 14],
+      "context": { "indoor": true, "buildingPlaceId": 2, "buildingName": "본관", "floor": 5 },
       "meta": { "fromFloor": 1, "toFloor": 5, "transport": "ELEVATOR" },
-      "polylineRange": [13, 14] },
-    { "type": "ARRIVE", "instruction": "공학관 501호에 도착했습니다", "polylineRange": [14, 14] }
+      "road": null, "landmark": null
+    },
+    {
+      "type": "ARRIVE",
+      "instruction": "본관 501호에 도착했습니다",
+      "distanceMeters": 0, "durationSeconds": 0,
+      "polylineRange": [14, 14],
+      "context": { "indoor": true, "buildingPlaceId": 2, "buildingName": "본관", "floor": 5 },
+      "road": null, "landmark": null
+    }
   ]
 }
 ```
@@ -102,11 +150,28 @@ GET /api/route?fromPlaceId=101&toPlaceId=250&mode=INDOOR_PREFERRED
 - `toPlaceId`   (long, required)
 - `mode`        (enum, optional, 기본 `SHORTEST`) — `SHORTEST` | `INDOOR_PREFERRED` | `STAIR_AVOIDANCE`
 
-**필드 의미**
+**필드 의미 — summary**
 
-- `polyline`: 지도 렌더링용 전체 노드열. 곡선이면 모든 점이 포함됨.
-- `steps[*].polylineRange = [startIndex, endIndex]`: 해당 step이 덮는 polyline 인덱스 구간. 곡선은 단일 step의 range 안에 흡수됨.
+- `distanceMeters`: 가중치 적용 전 raw weight(미터) 합. `durationSeconds`: 추정 보행 시간(거리 / 1.2 m/s).
+- `bound`: 전체 polyline을 감싸는 최소/최대 위경도(`{minLat,minLng,maxLat,maxLng}`). 클라이언트 지도 초기 줌/센터링용. (Naver의 `[lng,lat]` 배열 대신 우리 `{lat,lng}` 관례를 따른 객체 형태.)
+- `features`: 선택된 경로가 통과한 시설 횟수. `EdgeType`에서 집계 — `stairs`(STAIR), `elevators`(ELEVATOR), `ramps`(RAMP), `doors`(DOOR=실내외 경계 통과 수). `crosswalks`는 `edge.properties.crosswalk==true` 카운트(미모델링 시 0). Naver의 overpass/underpass/escalator/steppingstone은 본 도메인 비대상이라 제외.
+
+**필드 의미 — from/to**
+
 - `from.entranceLabel` / `to.entranceLabel`: 다중 입구 중 실제 사용된 입구의 label (RouteService가 [ROUTING.md](ROUTING.md) §4 다중 출발/도착 Dijkstra로 자동 선택).
+- `multiEntrance`: 해당 Place가 `PlaceEntrance`를 2개 이상 가질 때 `true` (Naver `ways[].multiEntrance` 대응, 클라 UI 힌트).
+
+**필드 의미 — polyline**
+
+- 지도 렌더링용 전체 노드열. 곡선이면 모든 점이 포함됨. 각 점은 `{ lat, lng, floor, indoor }`. 건물 식별자는 점에 넣지 않고 step `context`로만 노출한다.
+
+**필드 의미 — steps**
+
+- `distanceMeters` / `durationSeconds`: 해당 step의 `polylineRange` 구간 edge들의 거리/시간 합.
+- `polylineRange = [startIndex, endIndex]`: 해당 step이 덮는 polyline 인덱스 구간. 곡선은 단일 step의 range 안에 흡수됨.
+- `context`: **이 step 동안 화면에 표시할 지도**. `indoor=false`면 실외 기본 지도, `indoor=true`면 `buildingPlaceId`의 `floor` 평면도를 오버레이한다. 전환 step(`ENTER_BUILDING`/`EXIT_BUILDING`/`FLOOR_CHANGE`) 사이 구간은 context가 불변이므로 step당 단일 값이 보장된다. `FLOOR_CHANGE`의 `context.floor`는 이동 후 도착 층(`meta.toFloor`)이다. (지도 평면도 에셋 자체는 클라이언트 책임 — 백엔드는 `(buildingPlaceId, floor)` 키만 제공한다.)
+- `road`: 실외 도로명 또는 실내 통로/복도명 (`edge.properties.roadName`/`corridorName`에서 파생, nullable).
+- `landmark`: step이 참조하는 랜드마크 POI `{ placeId?, name, lat, lng }` (`node.properties.landmark` 또는 인접 POI Place에서 파생, nullable).
 
 **StepType enum**
 

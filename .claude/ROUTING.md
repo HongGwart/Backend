@@ -110,6 +110,19 @@ public enum RoutingMode { SHORTEST, INDOOR_PREFERRED, STAIR_AVOIDANCE }
 
 각 step은 `polylineRange = [startIndex, endIndex]`(경로 노드 인덱스 구간)를 가진다. 직진 구간 내부에 노드가 N개 있어도 step은 1개이며, 그 사이의 노드는 polyline에 그대로 남는다(곡선 처리는 이로써 자연 흡수). step 종류 enum: `DEPART | TURN_LEFT | TURN_RIGHT | ENTER_BUILDING | EXIT_BUILDING | FLOOR_CHANGE | ARRIVE`.
 
+**step 부가 필드 (API 계약 보강)**
+
+각 step에는 위 `type`/`polylineRange` 외에 [API.md](API.md) §2 계약이 요구하는 다음 필드를 함께 채운다.
+
+| 필드 | 산출 방법 |
+|------|-----------|
+| `context` `{indoor, buildingPlaceId, buildingName, floor}` | step 시작 노드의 `is_indoor`/`floor`/`place_id`로 결정. `place_id`가 ROOM이면 `parent_place_id`를 거슬러 `kind=BUILDING`인 Place의 id/name을 사용. 실외면 `indoor=false`이고 건물 필드는 null. 전환 step(ENTER/EXIT/FLOOR_CHANGE) 사이엔 context가 불변이므로 step당 단일 값이 보장된다. `FLOOR_CHANGE`의 `context.floor`는 도착 층(`meta.toFloor`). |
+| `distanceMeters` / `durationSeconds` | step의 `polylineRange` 구간 edge `weight`(=거리) 합, 시간은 거리/1.2 m/s. |
+| `road` | `edge.properties.roadName`(실외) 또는 `corridorName`(실내) JSONB에서 읽음(없으면 null). |
+| `landmark` `{placeId?, name, lat, lng}` | `node.properties.landmark` 또는 인접 POI Place에서 파생(없으면 null). |
+
+`context`는 "step마다 프론트엔드가 어느 건물·어느 층 실내 평면도를 오버레이할지"를 표현하는 핵심 필드다. 평면도 에셋 자체는 클라이언트 책임이며 백엔드는 `(buildingPlaceId, floor)` 키만 내려준다.
+
 ### §6. RouteService — 진입점
 
 ```
@@ -119,12 +132,14 @@ RouteResult route(long fromPlaceId, long toPlaceId, RoutingMode mode):
   3) 경로의 각 노드를 GraphRegistry에서 좌표·층·indoor로 매핑 → polyline.
   4) StepExtractor.extract(path) → steps.
   5) usedSource, usedTarget로 from/to PlaceEntrance.label 식별 → 응답에 포함.
-  6) summary: 총 거리(미터, 가중치 적용 전 raw weight 합), 추정 시간(거리/평균 보행 속도, 1차는 1.2 m/s), 층 변경 횟수.
+     각 Place의 PlaceEntrance가 2개 이상이면 from/to.multiEntrance = true.
+  6) summary: 총 거리(미터, 가중치 적용 전 raw weight 합), 추정 시간(거리/평균 보행 속도, 1차는 1.2 m/s),
+     층 변경 횟수, bound(polyline 점들의 min/max lat·lng), features(경로 edge를 edge_type별로 카운트).
 ```
 
 ### §7. 응답 DTO
 
-라우팅 응답의 JSON 계약·필드명은 [API.md](API.md) §라우팅 응답 계약에 정의된 것을 따른다. 본 영역은 그 DTO를 채우는 데 필요한 도메인 로직만 책임진다.
+라우팅 응답의 JSON 계약·필드명은 [API.md](API.md) §2 라우팅 응답 계약에 정의된 것을 따른다. 본 영역은 그 DTO를 채우는 데 필요한 도메인 로직만 책임진다. §5의 step 부가 필드(`context`/`distanceMeters`/`durationSeconds`/`road`/`landmark`)와 §6의 summary 보강(`bound`/`features`), from/to의 `multiEntrance`가 모두 API.md §2 계약과 일치해야 한다.
 
 ## 검증 (Verification)
 

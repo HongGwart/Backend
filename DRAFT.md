@@ -311,6 +311,8 @@ steps.add(current)
 
 ### 5.6 Response 설계
 
+> **참고**: 본 절은 응답 계층 분리의 *설계 배경*이다. 확정된 `/api/route` 응답 계약(필드명·`summary.bound`/`features`·step별 `context`/`distanceMeters`/`durationSeconds`/`road`/`landmark` 등)은 [.claude/API.md](.claude/API.md) §2를 따른다.
+
 응답은 **두 계층**으로 구성한다. 지도 렌더링용 전체 좌표와, 화면 안내용 step 목록을 분리한다.
 
 ```jsonc
