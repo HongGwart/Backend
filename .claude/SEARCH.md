@@ -60,17 +60,74 @@ public interface SearchService {
 
 **Analyzer 설정**:
 
-- 한글 분석기: `nori` (Elasticsearch nori plugin) 또는 standard + ngram 조합. 1차에는 nori 사용.
-- `tokens` 필드: 색인 시점에 펼친 모든 표기를 그대로 색인. analyzer는 keyword에 가까운 형태(공백·소문자 정규화 후 그대로).
-- `ngram_tokens` 필드: prefix 자동완성용 `edge_ngram` analyzer (min=1, max=10).
+- 한글 분석기: 1차에는 `nori`(`nori_tokenizer`) 사용. 단 nori는 형태소 분석 중심이라 **NFC 정규화·공백 단일화 같은 전처리를 스스로 보장하지 않으므로**, nori 앞단에 `char_filter`를 두어 선처리한다(아래 settings 참조).
+- `tokens` 필드: 색인 시점에 펼친 모든 표기를 그대로 색인. `keyword` + `normalizer`(공백·소문자 정규화 후 그대로 매칭).
+- `ngram_tokens` 필드: prefix 자동완성용 `text` + `edge_ngram`(min=1, max=10). 색인/질의 analyzer를 분리하고 edge_ngram은 **색인 시점에만** 적용한다.
 - 동의어 처리는 **색인 시점 토큰 확장에 의존**한다. ES synonym filter는 사용하지 않는다(일관성 단일 원천).
 
 **입력 정규화 (질의·색인 양쪽 공통)**
 
-- 유니코드 NFC.
-- 영문 소문자화.
-- 공백 제거 또는 단일화.
-- analyzer chain에서 일괄 처리하여 색인·질의 시 동일 변환 보장.
+동일한 `char_filter` 체인(`nfc_normalizer` → `squeeze_space`)을 keyword normalizer·index analyzer·search analyzer **세 곳 모두에 동일하게** 배치하여, NFC·공백 정규화가 색인·질의에서 항상 일치하도록 한다.
+
+```json
+{
+  "settings": {
+    "analysis": {
+      "char_filter": {
+        "nfc_normalizer": {          // 유니코드 NFC (합성)
+          "type": "icu_normalizer",
+          "name": "nfc",
+          "mode": "compose"
+        },
+        "squeeze_space": {           // 다중 공백 → 단일 공백
+          "type": "pattern_replace",
+          "pattern": " +",
+          "replacement": " "
+        }
+      },
+      "filter": {
+        "place_edge_ngram": { "type": "edge_ngram", "min_gram": 1, "max_gram": 10 }
+      },
+      "normalizer": {
+        "place_keyword_normalizer": {        // tokens(keyword)용
+          "type": "custom",
+          "char_filter": ["nfc_normalizer", "squeeze_space"],
+          "filter": ["lowercase"]            // 영문 소문자화는 토큰 필터로
+        }
+      },
+      "analyzer": {
+        "place_index_analyzer": {            // ngram_tokens 색인용
+          "type": "custom",
+          "char_filter": ["nfc_normalizer", "squeeze_space"],
+          "tokenizer": "nori_tokenizer",
+          "filter": ["lowercase", "place_edge_ngram"]
+        },
+        "place_search_analyzer": {           // ngram_tokens 질의용 (edge_ngram 미적용)
+          "type": "custom",
+          "char_filter": ["nfc_normalizer", "squeeze_space"],
+          "tokenizer": "nori_tokenizer",
+          "filter": ["lowercase"]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "properties": {
+      "tokens":       { "type": "keyword", "normalizer": "place_keyword_normalizer" },
+      "ngram_tokens": { "type": "text",
+                        "analyzer": "place_index_analyzer",
+                        "search_analyzer": "place_search_analyzer" }
+    }
+  }
+}
+```
+
+- **동일 변환 보장**: `["nfc_normalizer","squeeze_space"]` 체인이 keyword normalizer·index analyzer·search analyzer 세 곳에 동일하게 들어가므로 NFC·공백 정규화가 색인/질의에서 항상 일치.
+- **edge_ngram은 색인 전용**: `place_search_analyzer`에는 `place_edge_ngram`을 넣지 않는다. 질의를 ngram으로 분해하면 매칭이 어긋난다(표준 자동완성 패턴).
+- **소문자화**는 NFC와 분리해 `lowercase` 토큰 필터로 처리한다(`name: "nfc"`는 case fold를 하지 않음).
+- **공백 정규화 ≠ 공백 제거**: `pattern_replace " +"→" "`는 다중 공백을 하나로 줄일 뿐 `"T 501"`을 `"T501"`로 만들지 않는다. `"T 501" ≡ "T501"` 등가는 §3 `TokenGenerator`의 토큰 펼침(두 변형을 모두 생성)이 담당한다. (cf. [../DRAFT.md](../DRAFT.md) §4.6)
+- **선·후행 공백**: 위 패턴은 가장자리 단일 공백을 남기므로 필요 시 `trim` 토큰 필터를 추가하거나 §5의 컨트롤러 `trim`에 의존한다.
+- **플러그인 의존성**: `icu_normalizer`는 `analysis-icu`, `nori_tokenizer`는 `analysis-nori` 플러그인이 ES 이미지에 설치돼 있어야 한다. 현재 [INFRASTRUCTURE.md](INFRASTRUCTURE.md)의 docker-compose는 순정 `elasticsearch:8.13.0`라 두 플러그인이 없으므로, **커스텀 이미지(플러그인 설치) 적용은 후속 과제**다.
 
 ### §3. TokenGenerator — 토큰 펼침 규칙
 
@@ -110,7 +167,7 @@ public interface SearchService {
 
 ```
 autocomplete(query, limit):
-  1. 질의 정규화(NFC, 소문자, 공백 단일화) — analyzer가 동일 처리하므로 클라이언트 측은 trim만.
+  1. 질의 정규화(NFC, 소문자, 공백 단일화) — §2의 char_filter 체인(NFC + 공백)과 lowercase 필터가 색인·질의에 동일 적용되므로 클라이언트 측은 trim만.
   2. ES match_phrase_prefix 또는 multi_match(tokens + ngram_tokens, type=bool_prefix) 쿼리.
   3. 결과 hits에서 place_id 추출.
   4. place_id 기준 distinct + weight 기준 정렬 (같은 place_id가 여러 토큰으로 매칭되더라도 한 줄로).
