@@ -38,7 +38,8 @@
       → `docker/elasticsearch/Dockerfile`, 태그 `honggwart/elasticsearch-nori:8.13.0`
 - [x] **docker-compose ES 서비스 추가**: 현재 untracked compose는 postgres만 존재 →
       위 커스텀 ES 이미지 서비스 추가(INFRASTRUCTURE.md §2 형태, 이미지만 커스텀으로 교체).
-- [ ] **Testcontainers ES 이미지**를 같은 커스텀 이미지로 지정.
+- [x] **Testcontainers ES 이미지**를 같은 커스텀 이미지로 지정.
+      → `TestcontainersConfiguration`이 `docker/elasticsearch/Dockerfile`을 직접 빌드해 사용.
 - [ ] **`V2__seed.sql` 작성**: DATA_MODEL.md §4 시드 기준. 검색/라우팅 통합테스트가 전제하는
       최소 노드·간선·별칭·시설 데이터. **좌표 불일치 해소** — 더미(37.00…) / 실제 홍대(37.55…)
       중 하나로 통일(권장: API.md 예시와 맞춰 실제 홍대 좌표).
@@ -101,6 +102,37 @@
   - **다음 반복 시작점**: Phase 0 잔여 — Testcontainers를 커스텀 ES 이미지로 지정.
     현재 `MapApplicationTests`가 로컬 docker-compose DB에 붙고 있어(테스트가 외부 상태에 의존)
     Testcontainers 전환이 그 취약점도 함께 해소한다.
+
+- **Iter 3 — Phase 0 / Testcontainers를 커스텀 ES 이미지로 지정** ✅
+  - `TestcontainersConfiguration`(PG16 + 커스텀 ES, 둘 다 `@ServiceConnection`),
+    `IntegrationTestSupport` 베이스, `ContainerEnvironmentTest`(검증 인프라 자체를 검증).
+  - `MapApplicationTests`를 컨테이너 베이스로 전환 → 이제 `./gradlew test`가 로컬 compose 없이 돈다.
+  - Dockerfile을 테스트가 직접 빌드하므로 `docker compose build` 선행이 불필요(CI 자립).
+  - ⚠️ **빨간불 3건 연쇄. 특히 3번은 스펙 자체의 모순이라 판단이 필요했다.**
+    1. `Could not find a valid Docker environment` — 처음엔 OrbStack 소켓 탐색 실패로 오진해
+       `DOCKER_HOST` 주입을 넣었으나, DEBUG 로그를 켜보니 진짜 원인은
+       **`client version 1.32 is too old. Minimum supported API version is 1.40`**.
+       내가 임의로 고정한 Testcontainers `1.20.4` BOM이 원인이었다(번들 docker-java가 구버전 API로 협상,
+       Docker 29.x가 거절). **핀을 제거하니 Spring Boot 4가 관리하는 2.0.5가 잡히며 해결.**
+       오진으로 넣었던 `DOCKER_HOST` 우회는 원인이 아니었으므로 되돌렸다.
+    2. Testcontainers 2.x는 모듈 좌표가 `org.testcontainers:testcontainers-*`로 바뀌었고
+       `PostgreSQLContainer`가 `org.testcontainers.postgresql` 패키지로 이동 + self-type 제네릭 제거.
+    3. ⚠️⚠️ **ES 8.13.0 → 9.2.8 (스펙 값 변경, 사용자 확인 필요)**.
+       `[media_type_header_exception] Invalid media-type value on headers [Accept, Content-Type]`.
+       Spring Boot 4.0.6 → spring-data-elasticsearch 6.0.5 → **elasticsearch-java 9.2.8**이 강제되고,
+       9.x 클라이언트는 모든 요청에 `compatible-with=9` 헤더를 실어 8.13.0 서버가 전부 거절한다
+       (cat API만이 아니라 색인·검색 포함 전 호출). 즉 **"Spring Boot 4.0.6"과 "ES 8.13.0"은
+       공존 불가능하며 스펙이 내부적으로 모순**이다. Mission이 스택(Boot 4.0.6/Java 21)을 못박았으므로
+       서버를 클라이언트와 동일한 9.2.8로 올렸다. `.claude/*`는 수정하지 않았다(참조 전용 규칙) —
+       **INFRASTRUCTURE.md·SEARCH.md의 8.13.0 표기는 사용자가 9.2.8로 정정해야 한다.**
+       기존 ES 볼륨에 8.13.0 데이터가 남아 `cannot upgrade ... directly to 9.2.8`로 기동 실패 →
+       해당 볼륨 삭제(스모크 인덱스 외 데이터 없음).
+  - 검증: **로컬 compose를 내린 상태에서** `./gradlew clean test` BUILD SUCCESSFUL (4 tests).
+    ES 9.2.8에서 SEARCH.md §2 settings 재검증 → 인덱스 생성 성공,
+    `place_index_analyzer("공학관 501호")` = `[공,공학,관,5,50,501,호]`로 **8.13.0과 토큰 동일**,
+    prefix `공학`/`T`/`t50` 모두 히트 → **검색 설계는 버전 변경의 영향을 받지 않음**.
+  - **다음 반복 시작점**: Phase 0 마지막 — `V2__seed.sql` 작성(DATA_MODEL.md §4).
+    좌표는 계획대로 실제 홍대 좌표(37.55…)로 통일한다(API.md 예시와 일치).
 
 ## 참조 문서
 - 인덱스: `.claude/PLAN.md` · 청사진: `.claude/ARCHITECTURE.md`
