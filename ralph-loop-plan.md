@@ -194,6 +194,34 @@
     Iter 4에서 시드로 검증한 기대 경로(103→101, 103→201, 공학관→학생회관/본관)를
     그대로 단위·통합 테스트의 기대값으로 쓴다.
 
+- **Iter 6 — Phase 3 Routing (A) / 그래프 적재 + 가중치 + Dijkstra** ✅
+  - `GraphNode`·`EdgeRef`·`GraphSnapshot`(불변) / `GraphLoader`·`GraphRegistry`(Spring)
+    / `WeightPolicy`·`Dijkstra`(둘 다 Spring 비의존 — 순수 단위 테스트 가능).
+  - **설계 판단 3건**:
+    1. **가상 노드를 실제로 만들지 않았다.** ROUTING.md §4의 s*/t* 기법 대신 "모든 source를
+       거리 0으로 큐에 seed + target 집합 최초 도달 시 종료"를 썼다. 0비용 간선은 거리를
+       바꾸지 않으므로 **수학적으로 동일**하고, 음수 id sentinel을 인접 리스트에 끼워 넣지
+       않아도 되며 §4의 "잘라내기" 단계 자체가 불필요해진다. 문서도 "sentinel"을 허용한다.
+    2. **`edgePath`를 완화 시점에 기록한다.** 시드에 411↔414 STAIR/ELEVATOR 평행 간선이
+       실제로 있어 노드열만으로는 통과 간선을 복원할 수 없다. StepExtractor의 실내/실외 판정과
+       transport·road 산출이 전부 이 값에 의존하므로 여기서 놓치면 Phase 3(B)가 통째로 막힌다.
+    3. **스냅샷 통째 교체**로 reload를 구현. 제자리 수정이면 재빌드 중인 탐색이 사라진 간선을
+       밟는다. SYMBOLIC 배제는 리포지토리 조회와 `GraphSnapshot.of` **양쪽에서 이중 방어** —
+       이 불변식이 깨지면 증상이 "경로가 좀 이상하다" 수준이라 원인 추적이 매우 어렵다.
+  - ⚠️ 빨간불 1건(사소): Javadoc에 `s*/t*`를 적어 `*/`가 주석을 조기 종료 → 컴파일 실패. 문구 교체.
+  - 검증: `./gradlew test` **66 tests BUILD SUCCESSFUL** (신규 27).
+    · `WeightPolicyTest`: ROUTING.md §2 배수표 15칸 전부 + 모든 모드×EdgeType 커버리지.
+    · `DijkstraTest`: 최단경로 순서·비용, edgePath 길이 불변식, **평행 간선 구분**,
+      다중 출발/도착 최적 조합, 단방향, 미도달, 출발=도착, 모드별 경로 분기.
+    · `GraphLoadingTest`: SYMBOLIC 미적재·관통 경로 부재·교외 상점 고립·양방향 등록·
+      평행 간선 적재·properties 전달·reload·이중 방어.
+    · **`SeedGraphRoutingTest` — Iter 4의 독립 Python Dijkstra 결과와 Java 구현이 전부 일치.**
+      경로·비용을 구현에서 읽어 적은 것이 아니라 별도 오라클로 먼저 계산해 둔 값이라
+      "구현을 되읊는 테스트"가 아니다. 61.2 / 58.0 / 177.0 / 185.0 / 94.0 / 67.0 모두 일치.
+  - **다음 반복 시작점**: Phase 3 Routing (B) — `BearingCalculator` + `StepExtractor`.
+    ⚠️ V2 §0-2 결정 준수 필수: **FLOOR_CHANGE는 floor 변화가 아니라 edge_type이
+    STAIR/ELEVATOR일 때만** 생성한다(실외 0 ↔ 출입구 1 차이로 가짜 전환이 생기므로).
+
 ## 참조 문서
 - 인덱스: `.claude/PLAN.md` · 청사진: `.claude/ARCHITECTURE.md`
 - 영역별: INFRASTRUCTURE / DATA_MODEL / ROUTING / SEARCH / API `.md`
