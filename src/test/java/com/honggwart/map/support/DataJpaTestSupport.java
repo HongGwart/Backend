@@ -4,6 +4,8 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.context.annotation.Import;
 
+import com.honggwart.map.global.config.JpaConfig;
+
 /**
  * 리포지토리 슬라이스 테스트 공통 베이스.
  *
@@ -14,6 +16,10 @@ import org.springframework.context.annotation.Import;
  * <p>ES는 띄우지 않는다({@link PostgresContainerConfiguration}만 import) — JPA 슬라이스에는
  * 불필요하고, 띄우면 슬라이스 테스트의 이점이 사라진다.
  *
+ * <p>{@link JpaConfig}를 명시적으로 import하는 이유: {@code @DataJpaTest}는 main의
+ * {@code @Configuration}을 스캔하지 않으므로 그대로 두면 {@code @EnableJpaAuditing}이 빠져
+ * {@code BaseEntity}의 감사 필드가 null로 INSERT되고 NOT NULL 제약에 걸린다.
+ *
  * <p>참고: Spring Boot 4는 테스트 슬라이스 애너테이션의 패키지를 기술별로 옮겼다.
  * {@code @DataJpaTest}는 {@code org.springframework.boot.data.jpa.test.autoconfigure},
  * {@code @AutoConfigureTestDatabase}는 {@code org.springframework.boot.jdbc.test.autoconfigure}에 있다
@@ -21,6 +27,6 @@ import org.springframework.context.annotation.Import;
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(PostgresContainerConfiguration.class)
+@Import({PostgresContainerConfiguration.class, JpaConfig.class})
 public abstract class DataJpaTestSupport {
 }

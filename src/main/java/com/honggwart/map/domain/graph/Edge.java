@@ -6,6 +6,7 @@ import java.util.Map;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import com.honggwart.map.domain.common.model.BaseEntity;
 import com.honggwart.map.domain.node.Node;
 
 import jakarta.persistence.Column;
@@ -42,8 +43,8 @@ import lombok.Setter;
 @Builder
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
-@EqualsAndHashCode(of = "id")
-public class Edge {
+@EqualsAndHashCode(of = "id", callSuper = false)
+public class Edge extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
