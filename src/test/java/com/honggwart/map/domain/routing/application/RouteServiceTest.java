@@ -16,14 +16,14 @@ import com.honggwart.map.global.exception.CustomException;
 import com.honggwart.map.global.exception.ErrorCode;
 import com.honggwart.map.domain.routing.domain.instruction.RouteStep;
 import com.honggwart.map.domain.routing.domain.instruction.StepType;
-import com.honggwart.map.support.IntegrationTestSupport;
+import com.honggwart.map.helper.IntegrationTest;
 import com.honggwart.map.domain.routing.domain.RouteResult;
 import com.honggwart.map.domain.routing.domain.RoutingMode;
 
 /**
  * ROUTING.md "검증 &gt; 통합 테스트"의 RouteIntegrationTest · MultiRouteTest · MultiEntranceTest.
  */
-class RouteServiceTest extends IntegrationTestSupport {
+class RouteServiceTest extends IntegrationTest {
 
     private static final long 공학관 = 1L;
     private static final long 본관 = 2L;

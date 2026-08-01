@@ -16,7 +16,7 @@ import com.honggwart.map.domain.search.dto.response.NodeSuggestionResponse;
 import com.honggwart.map.domain.search.domain.NodeDocument;
 import com.honggwart.map.domain.search.application.NodeIndexer;
 import com.honggwart.map.domain.search.application.SearchService;
-import com.honggwart.map.support.IntegrationTestSupport;
+import com.honggwart.map.helper.IntegrationTest;
 
 /**
  * 검색 통합 검증 (SEARCH.md "검증 &gt; 통합 테스트" · API.md §1).
@@ -24,7 +24,7 @@ import com.honggwart.map.support.IntegrationTestSupport;
  * <p>커스텀 ES 이미지(nori·icu)가 없으면 인덱스 생성부터 실패하므로, 이 테스트가 초록불이라는 것은
  * Phase 0에서 만든 검증 인프라가 실제로 제 역할을 한다는 뜻이기도 하다.
  */
-class SearchIntegrationTest extends IntegrationTestSupport {
+class SearchIntegrationTest extends IntegrationTest {
 
     private static final long 공학관 = 1L;
     private static final long 공학관_501호 = 101L;

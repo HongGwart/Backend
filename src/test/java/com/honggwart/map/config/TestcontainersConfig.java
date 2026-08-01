@@ -1,4 +1,4 @@
-package com.honggwart.map.support;
+package com.honggwart.map.config;
 
 import java.nio.file.Path;
 
@@ -25,8 +25,8 @@ import org.testcontainers.utility.DockerImageName;
  * 두 번째 실행부터는 빌드 비용이 사실상 0이다.
  */
 @TestConfiguration(proxyBeanMethods = false)
-@Import(PostgresContainerConfiguration.class)
-public class TestcontainersConfiguration {
+@Import(PostgresContainerConfig.class)
+public class TestcontainersConfig {
 
     /** docker-compose.yml의 elasticsearch 서비스와 동일한 태그. 두 환경이 같은 이미지를 공유한다. */
     private static final String ES_IMAGE_TAG = "honggwart/elasticsearch-nori:9.2.8";

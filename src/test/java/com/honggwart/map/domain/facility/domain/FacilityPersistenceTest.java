@@ -12,14 +12,14 @@ import com.honggwart.map.domain.node.domain.Node;
 import com.honggwart.map.domain.node.dao.NodeRepository;
 import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.domain.facility.dao.FacilityRepository;
-import com.honggwart.map.support.DataJpaTestSupport;
+import com.honggwart.map.helper.RepositoryTest;
 
 import jakarta.persistence.EntityManager;
 
 /**
  * Facility 매핑 검증 (DATA_MODEL.md "검증 &gt; 단위 테스트").
  */
-class FacilityPersistenceTest extends DataJpaTestSupport {
+class FacilityPersistenceTest extends RepositoryTest {
 
     @Autowired
     private FacilityRepository facilityRepository;

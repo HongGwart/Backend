@@ -14,7 +14,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.honggwart.map.global.config.ElasticsearchConfig;
 import com.honggwart.map.domain.search.application.NodeIndexer;
-import com.honggwart.map.support.IntegrationTestSupport;
+import com.honggwart.map.helper.IntegrationTest;
 
 /**
  * HTTP 계약 검증 (API.md "검증"). 실제 컨테이너 위에서 엔드포인트를 그대로 호출한다.
@@ -23,7 +23,7 @@ import com.honggwart.map.support.IntegrationTestSupport;
  * 상태 코드, JSON 구조와 필드명, 배열/객체 형태, 오류 응답 형식.
  */
 @AutoConfigureMockMvc
-class ApiContractTest extends IntegrationTestSupport {
+class ApiContractTest extends IntegrationTest {
 
     private static final long 공학관 = 1L;
     private static final long 본관 = 2L;

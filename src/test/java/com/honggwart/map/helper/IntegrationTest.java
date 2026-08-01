@@ -1,8 +1,10 @@
-package com.honggwart.map.support;
+package com.honggwart.map.helper;
 
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
+
+import com.honggwart.map.config.TestcontainersConfig;
 
 /**
  * PostgreSQL·Elasticsearch 컨테이너를 띄우는 통합 테스트 공통 베이스.
@@ -12,6 +14,6 @@ import org.springframework.test.context.ActiveProfiles;
  */
 @SpringBootTest
 @ActiveProfiles("test")
-@Import(TestcontainersConfiguration.class)
-public abstract class IntegrationTestSupport {
+@Import(TestcontainersConfig.class)
+public abstract class IntegrationTest {
 }
