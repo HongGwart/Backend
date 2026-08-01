@@ -1,3 +1,19 @@
 spring:
   application:
     name: map
+  datasource:
+    url: jdbc:postgresql://localhost:5432/honggwart
+    username: honggwart
+    password: honggwart
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate          # Flyway가 DDL을 관리, JPA는 검증만
+    properties:
+      hibernate.format_sql: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+  elasticsearch:
+    uris: http://localhost:9200

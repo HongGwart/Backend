@@ -44,9 +44,9 @@
       중 하나로 통일(권장: API.md 예시와 맞춰 실제 홍대 좌표).
 
 ## Phase 1 — Infrastructure  (참조: INFRASTRUCTURE.md)
-- [ ] build.gradle 의존성(JPA·data-elasticsearch·validation·postgresql·flyway·Testcontainers).
-- [ ] application.yml (datasource·jpa `ddl-auto: validate`·flyway·elasticsearch.uris).
-- [ ] V1 마이그레이션이 클래스패스에서 적용되는지 확인(이미 존재하는 `V1__init.sql` 사용).
+- [x] build.gradle 의존성(JPA·data-elasticsearch·validation·postgresql·flyway·Testcontainers).
+- [x] application.yml (datasource·jpa `ddl-auto: validate`·flyway·elasticsearch.uris).
+- [x] V1 마이그레이션이 클래스패스에서 적용되는지 확인(이미 존재하는 `V1__init.sql` 사용).
 - **검증**: INFRASTRUCTURE.md "부트스트랩 검증" 1~4 (bootRun + flyway_schema_history + ES health).
 
 ## Phase 2 — Data Model  (참조: DATA_MODEL.md)
@@ -83,6 +83,24 @@
     `place_search_analyzer("공학")` = `[공학]`(edge_ngram 미적용 확인) →
     prefix 검색 `공학`/`T`/`t50` 모두 히트(대소문자 무시 동작).
   - **다음 반복 시작점**: Phase 1 build.gradle 의존성 → 그 위에서 Phase 0 Testcontainers 이미지 지정.
+
+- **Iter 2 — Phase 1 / 인프라 부트스트랩(의존성 + application.yml + V1 적용)** ✅
+  - build.gradle: JPA·data-elasticsearch·validation·postgresql·flyway·Testcontainers(BOM 1.20.4).
+  - application.yml: INFRASTRUCTURE.md §3 원문 그대로.
+  - `gradlew` 실행권한 없어 `permission denied` → `chmod +x` 로 해결.
+  - ⚠️ **빨간불 1건 만나서 고침 — Flyway가 아예 돌지 않았다.**
+    기동은 성공했는데 `flyway_schema_history`도 테이블도 0개. 원인: **Spring Boot 4가 기술별
+    자동설정을 개별 모듈로 분리**했고 `org.flywaydb:flyway-core`는 라이브러리만 줄 뿐
+    자동설정을 끌고 오지 않는다. 엔티티가 아직 없어 `ddl-auto: validate`가 통과하는 바람에
+    증상이 가려졌다. → `spring-boot-starter-flyway` 추가로 해결(근거는 build.gradle 주석).
+    **교훈: "기동 성공"은 마이그레이션 성공의 증거가 아니다. 항상 DB를 직접 조회해 확인할 것.**
+  - 검증(INFRASTRUCTURE.md "부트스트랩 검증" 1~4 전부):
+    ① `docker-compose up -d` ② `bootRun` → `Started MapApplication`
+    ③ `flyway_schema_history` → `1 | init | t`, 테이블 5개(node/edge/node_alias/facility/history)
+    ④ ES health `green` / 추가로 `./gradlew test` BUILD SUCCESSFUL.
+  - **다음 반복 시작점**: Phase 0 잔여 — Testcontainers를 커스텀 ES 이미지로 지정.
+    현재 `MapApplicationTests`가 로컬 docker-compose DB에 붙고 있어(테스트가 외부 상태에 의존)
+    Testcontainers 전환이 그 취약점도 함께 해소한다.
 
 ## 참조 문서
 - 인덱스: `.claude/PLAN.md` · 청사진: `.claude/ARCHITECTURE.md`
