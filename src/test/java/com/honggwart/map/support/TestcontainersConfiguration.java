@@ -5,17 +5,17 @@ import java.nio.file.Path;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.testcontainers.elasticsearch.ElasticsearchContainer;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.images.builder.ImageFromDockerfile;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * 통합 테스트용 컨테이너 정의.
+ * 통합 테스트용 컨테이너 정의 — PostgreSQL + Elasticsearch.
  *
  * <p><b>ES는 순정 이미지를 쓰지 않는다.</b> SEARCH.md §2의 인덱스 settings가
  * {@code icu_normalizer}(analysis-icu)와 {@code nori_tokenizer}(analysis-nori)에 의존하므로
- * 순정 elasticsearch:8.13.0으로는 인덱스 생성 단계에서 바로 실패한다. 로컬 docker-compose와
+ * 순정 이미지로는 인덱스 생성 단계에서 바로 실패한다. 로컬 docker-compose와
  * <b>동일한 커스텀 이미지</b>를 써야만 통합 테스트가 실제 운영 동작을 검증하게 된다 —
  * 두 환경의 분석기가 갈리면 테스트가 통과해도 아무것도 보장하지 못한다.
  *
@@ -25,22 +25,13 @@ import org.testcontainers.utility.DockerImageName;
  * 두 번째 실행부터는 빌드 비용이 사실상 0이다.
  */
 @TestConfiguration(proxyBeanMethods = false)
+@Import(PostgresContainerConfiguration.class)
 public class TestcontainersConfiguration {
 
     /** docker-compose.yml의 elasticsearch 서비스와 동일한 태그. 두 환경이 같은 이미지를 공유한다. */
     private static final String ES_IMAGE_TAG = "honggwart/elasticsearch-nori:9.2.8";
 
     private static final Path ES_DOCKERFILE = Path.of("docker", "elasticsearch", "Dockerfile");
-
-    @Bean
-    @ServiceConnection
-    PostgreSQLContainer postgresContainer() {
-        // Testcontainers 2.x의 PostgreSQLContainer는 self-type 제네릭이 없다(1.x의 <SELF>가 사라짐).
-        return new PostgreSQLContainer(DockerImageName.parse("postgres:16"))
-                .withDatabaseName("honggwart")
-                .withUsername("honggwart")
-                .withPassword("honggwart");
-    }
 
     @Bean
     @ServiceConnection

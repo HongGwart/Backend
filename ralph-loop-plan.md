@@ -50,8 +50,8 @@
 - **검증**: INFRASTRUCTURE.md "부트스트랩 검증" 1~4 (bootRun + flyway_schema_history + ES health).
 
 ## Phase 2 — Data Model  (참조: DATA_MODEL.md)
-- [ ] Node/NodeAlias/Edge/Facility 엔티티·JPA 매핑(`parent_node_id` 자기참조, `edge.is_indoor`).
-- [ ] enum: `NodeType`(POI/SYMBOLIC/ENTRANCE/WAYPOINT/JUNCTION), `EdgeType`, `RoutingMode`.
+- [x] Node/NodeAlias/Edge/Facility 엔티티·JPA 매핑(`parent_node_id` 자기참조, `edge.is_indoor`).
+- [x] enum: `NodeType`(6종), `EdgeType`(5종), `RoutingMode`(routing/service에 배치 — ROUTING.md 파일표 기준).
 - **소프트 결정(작게 확정하고 주석/문서에 근거 남김)**:
   - `facility.category`는 당분간 `VARCHAR(32)` 유지(§4-13 미결) — Java enum으로 굳히지 말 것.
   - `display_name`은 DATA_MODEL 규칙(`{parent.name} {room}호`)만 구현(§4-12 확장 미정).
@@ -159,6 +159,40 @@
   - **다음 반복 시작점**: Phase 2 — Node/NodeAlias/Edge/Facility 엔티티·JPA 매핑.
     `ddl-auto: validate`가 V1 스키마와 엔티티를 대조하므로, 매핑이 틀리면 기동이 실패한다
     (= 이번엔 빨간불이 조용히 숨지 않는다).
+
+- **Iter 5 — Phase 2 / 엔티티·리포지토리 매핑** ✅
+  - 엔티티 4(Node·NodeAlias·Edge·Facility) + enum 3(NodeType·EdgeType·RoutingMode)
+    + 리포지토리 4. `properties`는 전부 `@JdbcTypeCode(SqlTypes.JSON)`, 연관은 전부 LAZY 단방향,
+    `@EqualsAndHashCode(of = "id")` (DATA_MODEL.md §3.2 그대로).
+  - **필드명을 리포지토리 파생 쿼리에 맞춰 지었다**: `parentNode`/`fromNode`/`toNode`/`node`.
+    이래야 문서가 지정한 `findAllByParentNodeId`·`findAllByFromNodeId`·`findByNodeId`가
+    그대로 성립한다(필드를 `parent`로 지으면 `findAllByParentId`가 되어 문서와 어긋난다).
+  - **소프트 결정 이행**: `Facility.category`는 `String`으로 뒀다. DATA_MODEL.md 파일표에
+    `FacilityCategory.java`(enum)가 있으나 같은 문서 §2·§3이 "값 집합 미확정, VARCHAR(32) 유지"라고
+    명시하고 계획도 "Java enum으로 굳히지 말 것"이라 했다. 지금 굳히면 미확정 값 집합이 코드에
+    박혀 나중에 마이그레이션과 함께 뜯어내야 한다. `FacilityPersistenceTest`가 임의 값("PRINTER")을
+    받는지로 이 결정을 고정한다.
+  - **`WITH RECURSIVE` 자손 조회 추가**: ROUTING.md §4의 "자손 조회는 parent_node_id를 따라 재귀"를
+    직계 자식 조회로 대충 때우지 않았다. 건물 → 층 → 출입구처럼 중간 계층이 끼면 직계만 봐서는
+    출입구를 놓친다. 테스트도 그 구조로 검증한다.
+  - ⚠️ **빨간불 2건**:
+    1. `@DataJpaTest`·`@AutoConfigureTestDatabase` 심볼 해석 실패 — Spring Boot 4는
+       **테스트 슬라이스도 기술별 모듈·패키지로 분리**했다. 의존성
+       `spring-boot-starter-data-jpa-test` 추가 + 패키지 변경
+       (`...boot.data.jpa.test.autoconfigure.DataJpaTest`,
+        `...boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase`).
+       → Iter 2의 Flyway 건과 같은 계열의 함정. **Boot 4에서는 "3.x에 있던 것"을 가정하지 말 것.**
+    2. UNIQUE 위반 테스트가 `DataIntegrityViolationException` 대신 Hibernate 예외를 받음 —
+       `EntityManager.flush()`를 직접 부르면 Spring의 예외 변환 경계를 지나지 않는다.
+       리포지토리 `saveAndFlush`로 교체(실제 호출 경로와도 일치).
+  - 검증: `./gradlew test` **29 tests BUILD SUCCESSFUL**.
+    `@DataJpaTest`는 `replace = NONE`으로 **실제 PostgreSQL 컨테이너**를 쓴다 — 임베디드로
+    갈아끼우면 JSONB도 `WITH RECURSIVE`도 검증되지 않아 슬라이스 테스트가 무의미해진다.
+    `docker-compose up -d` + `bootRun` → `Started MapApplication`, JPA 리포지토리 4개 인식,
+    **`ddl-auto: validate` 통과**(= 엔티티 매핑이 V1 스키마와 실제로 일치).
+  - **다음 반복 시작점**: Phase 3 Routing — `WeightPolicy`·`Dijkstra`·`GraphRegistry`.
+    Iter 4에서 시드로 검증한 기대 경로(103→101, 103→201, 공학관→학생회관/본관)를
+    그대로 단위·통합 테스트의 기대값으로 쓴다.
 
 ## 참조 문서
 - 인덱스: `.claude/PLAN.md` · 청사진: `.claude/ARCHITECTURE.md`
