@@ -1,0 +1,26 @@
+package com.honggwart.map.search.service;
+
+import java.util.List;
+import java.util.Optional;
+
+import com.honggwart.map.search.api.dto.NodeDetail;
+import com.honggwart.map.search.api.dto.NodeSuggestion;
+
+/**
+ * 검색 추상화 (SEARCH.md §1).
+ *
+ * <p>인터페이스로 두는 이유는 구현체 교체 가능성 때문이다 — 1차는 ES 하나뿐이지만
+ * 향후 Trie·DB LIKE 구현으로 갈아끼울 수 있어야 한다.
+ */
+public interface SearchService {
+
+    /**
+     * prefix 자동완성.
+     *
+     * @return 같은 노드가 여러 토큰에 걸려도 <b>한 줄</b>로 반환한다.
+     */
+    List<NodeSuggestion> autocomplete(String query, int limit);
+
+    /** 노드 상세. ES가 아니라 RDB에서 읽는다. */
+    Optional<NodeDetail> findById(long nodeId);
+}
