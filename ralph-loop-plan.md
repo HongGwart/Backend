@@ -1,0 +1,90 @@
+# Ralph Loop Plan — 홍그와트 백엔드 구현
+
+> ralph-loop이 매 반복마다 읽는 **단일 입력**. 정본 스펙은 `.claude/*` 이고, 이 파일은
+> 실행 순서·완료 정의·루프 규약만 담는다. 스펙 상세는 각 Phase가 가리키는 `.claude/*.md`를 본다.
+
+## Mission
+`.claude/*` 설계 문서를 **단일 진실 원천**으로 삼아, Spring Boot 4.0.6 / Java 21 백엔드를
+동작·검증 가능한 상태까지 구현한다. 스택: PostgreSQL 16 + Elasticsearch 8.13.0 + Flyway.
+패키지 베이스: `com.honggwart.map`.
+
+## Definition of Done (루프 종료 조건)
+아래가 모두 초록불이면 종료한다.
+1. `docker-compose up -d` 후 `./gradlew bootRun`이 에러 없이 기동.
+2. `./gradlew test` 전체 통과 (Testcontainers 포함).
+3. `GET /api/search/autocomplete?q=공학` → 후보 노드 JSON 반환.
+4. `GET /api/route?fromNodeId=&toNodeId=` → `routes[]`(모드별 후보) 반환.
+5. `GET /api/nodes/{id}` → 노드 상세 반환.
+6. Flyway `flyway_schema_history`에 V1·V2 `success=true`.
+
+## Ground Rules (매 반복 준수)
+- **정본은 `.claude/*`** 다. 스펙 충돌 시 이 파일이 아니라 `.claude/` 문서를 따른다.
+  (Notion에 경쟁 문서 "API 설계 문서"가 있으나 이번 루프의 정본은 `.claude/*`로 고정한다.)
+- `.claude/*` 문서와 `V1__init.sql`은 **수정하지 않는다**(참조 전용). DDL 단일 출처는 DATA_MODEL.md.
+- **범위 밖(구현 금지)**: SPEC_ALIGNMENT.md §4 미결 항목 전부 —
+  운영시간·이미지(§4-4·5, `facility.properties` JSONB 유지), 카테고리 목록 API(§4-6),
+  주변상권 API(§4-7), 내부 도면(§4-8), 실내40%(§4-9), 혼잡도(§4-10), 뷰포트 조회(§4-11).
+  사용자 인증·즐겨찾기·기본출발지·최근검색은 **비대상**(프론트 전담, PLAN.md 확정).
+  실내 회전·현재 위치 출발은 **미제공 확정**(§5-2·§5-3).
+- 한 반복에서 **한 Phase의 한 작업 단위**만 진행하고 반드시 검증까지 돌린 뒤 커밋한다.
+- 빨간불이면 다음으로 넘어가지 말고 그 지점을 고친다.
+
+## Phase 0 — 검증 인프라 (블로커 선제거) ⚠️ 최우선
+정본 문서가 "후속 과제"로 남긴, 루프의 초록불을 막는 3종을 먼저 채운다.
+
+- [x] **ES 커스텀 이미지**: `elasticsearch:8.13.0` 기반 Dockerfile로 `analysis-nori`·`analysis-icu`
+      플러그인 설치. (SEARCH.md §2 char_filter가 `icu_normalizer`+`nori_tokenizer` 의존 →
+      순정 이미지면 `SearchIntegrationTest` 반드시 실패)
+      → `docker/elasticsearch/Dockerfile`, 태그 `honggwart/elasticsearch-nori:8.13.0`
+- [x] **docker-compose ES 서비스 추가**: 현재 untracked compose는 postgres만 존재 →
+      위 커스텀 ES 이미지 서비스 추가(INFRASTRUCTURE.md §2 형태, 이미지만 커스텀으로 교체).
+- [ ] **Testcontainers ES 이미지**를 같은 커스텀 이미지로 지정.
+- [ ] **`V2__seed.sql` 작성**: DATA_MODEL.md §4 시드 기준. 검색/라우팅 통합테스트가 전제하는
+      최소 노드·간선·별칭·시설 데이터. **좌표 불일치 해소** — 더미(37.00…) / 실제 홍대(37.55…)
+      중 하나로 통일(권장: API.md 예시와 맞춰 실제 홍대 좌표).
+
+## Phase 1 — Infrastructure  (참조: INFRASTRUCTURE.md)
+- [ ] build.gradle 의존성(JPA·data-elasticsearch·validation·postgresql·flyway·Testcontainers).
+- [ ] application.yml (datasource·jpa `ddl-auto: validate`·flyway·elasticsearch.uris).
+- [ ] V1 마이그레이션이 클래스패스에서 적용되는지 확인(이미 존재하는 `V1__init.sql` 사용).
+- **검증**: INFRASTRUCTURE.md "부트스트랩 검증" 1~4 (bootRun + flyway_schema_history + ES health).
+
+## Phase 2 — Data Model  (참조: DATA_MODEL.md)
+- [ ] Node/NodeAlias/Edge/Facility 엔티티·JPA 매핑(`parent_node_id` 자기참조, `edge.is_indoor`).
+- [ ] enum: `NodeType`(POI/SYMBOLIC/ENTRANCE/WAYPOINT/JUNCTION), `EdgeType`, `RoutingMode`.
+- **소프트 결정(작게 확정하고 주석/문서에 근거 남김)**:
+  - `facility.category`는 당분간 `VARCHAR(32)` 유지(§4-13 미결) — Java enum으로 굳히지 말 것.
+  - `display_name`은 DATA_MODEL 규칙(`{parent.name} {room}호`)만 구현(§4-12 확장 미정).
+- **검증**: 리포지토리 슬라이스 테스트 + V2 시드 로드.
+
+## Phase 3 — Routing & Search  (DATA_MODEL 후 병행)
+### Routing (참조: ROUTING.md)
+- [ ] 인메모리 그래프 로더, 모드별 가중치 배수(§2), 가상 노드 다중출발/다중도착 Dijkstra(§4),
+      실외 회전만 생성하는 step 추출(§5), `RouteService`가 `routes[]` 반환(§6).
+- **검증**: Dijkstra 단위 테스트 + `usedTarget`/실외 회전 규칙 테스트.
+### Search (참조: SEARCH.md)
+- [ ] `SearchService` 인터페이스 + `ESSearchService`, `NodeDocument`, `TokenGenerator`,
+      `NodeIndexer`(AFTER_COMMIT 동기 색인), ElasticsearchConfig(인덱스 settings/mappings).
+- **검증**: `TokenGeneratorTest`, `SearchIntegrationTest`(Testcontainers ES), `IndexerTransactionTest`.
+
+## Phase 4 — API  (참조: API.md)
+- [ ] 컨트롤러·HTTP DTO: `GET /api/search/autocomplete`, `GET /api/nodes/{id}`, `GET /api/route`.
+- [ ] `/api/admin/**` 쓰기 엔드포인트(보안 적용은 보류 항목이나 라우트는 마련).
+- **검증**: 통합 테스트(수동 검증 curl 포함) → Definition of Done 전 항목 재확인.
+
+## Progress Log (루프가 매 반복 갱신 — 다음 반복의 시작점)
+> 각 항목은 **검증까지 초록불로 끝난** 작업 단위만 기록한다.
+
+- **Iter 1 — Phase 0 / ES 커스텀 이미지 + compose 서비스** ✅
+  - `docker/elasticsearch/Dockerfile` (nori + icu), compose `elasticsearch` 서비스 추가.
+  - 검증: 이미지 빌드 성공 → `_cat/plugins`에 `analysis-icu`·`analysis-nori` 8.13.0 확인 →
+    cluster health `green` → **SEARCH.md §2 settings 원문 그대로 인덱스 생성 성공**(플러그인 실증) →
+    `place_index_analyzer("공학관 501호")` = `[공,공학,관,5,50,501,호]`,
+    `place_search_analyzer("공학")` = `[공학]`(edge_ngram 미적용 확인) →
+    prefix 검색 `공학`/`T`/`t50` 모두 히트(대소문자 무시 동작).
+  - **다음 반복 시작점**: Phase 1 build.gradle 의존성 → 그 위에서 Phase 0 Testcontainers 이미지 지정.
+
+## 참조 문서
+- 인덱스: `.claude/PLAN.md` · 청사진: `.claude/ARCHITECTURE.md`
+- 영역별: INFRASTRUCTURE / DATA_MODEL / ROUTING / SEARCH / API `.md`
+- 범위·추적: `.claude/SPEC_ALIGNMENT.md` (§4 미결 = 구현 금지 목록)
