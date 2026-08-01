@@ -1,5 +1,7 @@
 package com.honggwart.map.domain.node;
 
+import com.honggwart.map.domain.common.model.BaseEntity;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -35,8 +37,8 @@ import lombok.Setter;
 @Builder
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
-@EqualsAndHashCode(of = "id")
-public class NodeAlias {
+@EqualsAndHashCode(of = "id", callSuper = false)
+public class NodeAlias extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
