@@ -1,0 +1,124 @@
+package com.honggwart.map.routing.api.dto;
+
+import java.util.List;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.honggwart.map.routing.instruction.RouteStep;
+import com.honggwart.map.routing.service.RouteResult;
+
+/**
+ * {@code GET /api/route} 응답 (API.md §2).
+ *
+ * <p><b>항상 배열이다.</b> {@code mode}를 지정해 하나만 받을 때도 길이 1의 배열이므로
+ * 클라이언트에 파싱 분기가 필요 없다.
+ *
+ * <p>도메인 {@link RouteResult}와 따로 두는 이유는 JSON 계약이 도메인 모델과 형태가 다르기
+ * 때문이다 — {@code polylineRange}는 객체가 아니라 <b>배열</b> {@code [start, end]}이고,
+ * {@code meta}는 FLOOR_CHANGE에만 나타난다.
+ */
+public record RouteResponse(List<RouteDto> routes) {
+
+    public static RouteResponse from(List<RouteResult> results) {
+        return new RouteResponse(results.stream().map(RouteDto::from).toList());
+    }
+
+    public record RouteDto(
+            String mode,
+            SummaryDto summary,
+            EndpointDto from,
+            EndpointDto to,
+            List<PolylinePointDto> polyline,
+            List<StepDto> steps
+    ) {
+        static RouteDto from(RouteResult result) {
+            return new RouteDto(
+                    result.mode().name(),
+                    SummaryDto.from(result.summary()),
+                    EndpointDto.from(result.from()),
+                    EndpointDto.from(result.to()),
+                    result.polyline().stream().map(PolylinePointDto::from).toList(),
+                    result.steps().stream().map(StepDto::from).toList());
+        }
+    }
+
+    public record SummaryDto(
+            double distanceMeters,
+            long durationSeconds,
+            int floorChanges,
+            BoundDto bound,
+            FeaturesDto features
+    ) {
+        static SummaryDto from(RouteResult.Summary summary) {
+            return new SummaryDto(
+                    summary.distanceMeters(),
+                    summary.durationSeconds(),
+                    summary.floorChanges(),
+                    new BoundDto(summary.bound().minLat(), summary.bound().minLng(),
+                            summary.bound().maxLat(), summary.bound().maxLng()),
+                    new FeaturesDto(summary.features().stairs(), summary.features().elevators(),
+                            summary.features().doors(), summary.features().crosswalks()));
+        }
+    }
+
+    public record BoundDto(double minLat, double minLng, double maxLat, double maxLng) {
+    }
+
+    public record FeaturesDto(int stairs, int elevators, int doors, int crosswalks) {
+    }
+
+    public record EndpointDto(long nodeId, long usedNodeId, String entranceName, boolean multiEntrance) {
+        static EndpointDto from(RouteResult.Endpoint endpoint) {
+            return new EndpointDto(endpoint.nodeId(), endpoint.usedNodeId(),
+                    endpoint.entranceName(), endpoint.multiEntrance());
+        }
+    }
+
+    public record PolylinePointDto(double lat, double lng, int floor, boolean indoor) {
+        static PolylinePointDto from(RouteResult.PolylinePoint point) {
+            return new PolylinePointDto(point.lat(), point.lng(), point.floor(), point.indoor());
+        }
+    }
+
+    /**
+     * @param polylineRange {@code [start, end]} — 객체가 아니라 배열이다(API.md §2 예시).
+     * @param meta          FLOOR_CHANGE에만 존재하므로 null이면 필드 자체를 내보내지 않는다.
+     *                      반면 {@code road}·{@code landmark}는 계약상 null로 노출된다.
+     */
+    public record StepDto(
+            String type,
+            String instruction,
+            double distanceMeters,
+            long durationSeconds,
+            List<Integer> polylineRange,
+            ContextDto context,
+            @JsonInclude(JsonInclude.Include.NON_NULL) FloorChangeMetaDto meta,
+            String road,
+            LandmarkDto landmark
+    ) {
+        static StepDto from(RouteStep step) {
+            return new StepDto(
+                    step.type().name(),
+                    step.instruction(),
+                    step.distanceMeters(),
+                    step.durationSeconds(),
+                    List.of(step.polylineRange().start(), step.polylineRange().end()),
+                    new ContextDto(step.context().indoor(), step.context().buildingNodeId(),
+                            step.context().buildingName(), step.context().floor()),
+                    step.meta() == null ? null : new FloorChangeMetaDto(
+                            step.meta().fromFloor(), step.meta().toFloor(), step.meta().transport().name()),
+                    step.road(),
+                    step.landmark() == null ? null : new LandmarkDto(
+                            step.landmark().nodeId(), step.landmark().name(),
+                            step.landmark().lat(), step.landmark().lng()));
+        }
+    }
+
+    public record ContextDto(boolean indoor, Long buildingNodeId, String buildingName, Integer floor) {
+    }
+
+    public record FloorChangeMetaDto(int fromFloor, int toFloor, String transport) {
+    }
+
+    public record LandmarkDto(Long nodeId, String name, double lat, double lng) {
+    }
+}
