@@ -19,7 +19,7 @@ import com.honggwart.map.domain.node.domain.NodeAlias;
 import com.honggwart.map.domain.node.dao.NodeAliasRepository;
 import com.honggwart.map.domain.node.dao.NodeRepository;
 import com.honggwart.map.domain.node.domain.NodeType;
-import com.honggwart.map.routing.graph.GraphChangedEvent;
+import com.honggwart.map.domain.routing.domain.event.GraphChangedEvent;
 import com.honggwart.map.domain.node.domain.event.NodeDeletedEvent;
 import com.honggwart.map.domain.node.domain.event.NodePersistedEvent;
 

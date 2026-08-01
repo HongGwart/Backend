@@ -20,7 +20,7 @@ import com.honggwart.map.domain.facility.domain.Facility;
 import com.honggwart.map.domain.graph.domain.Edge;
 import com.honggwart.map.domain.node.domain.Node;
 import com.honggwart.map.domain.node.domain.NodeAlias;
-import com.honggwart.map.routing.graph.GraphRegistry;
+import com.honggwart.map.domain.routing.application.GraphRegistry;
 import com.honggwart.map.search.indexer.NodeIndexer;
 
 import jakarta.validation.Valid;
