@@ -1,17 +1,15 @@
-package com.honggwart.map.search.api;
-
-import java.util.List;
+package com.honggwart.map.domain.search.api;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.honggwart.map.domain.search.application.SearchService;
+import com.honggwart.map.domain.search.dto.response.AutocompleteResponse;
+import com.honggwart.map.domain.search.dto.response.NodeDetailResponse;
 import com.honggwart.map.global.exception.CustomException;
 import com.honggwart.map.global.exception.ErrorCode;
-import com.honggwart.map.search.api.dto.NodeDetail;
-import com.honggwart.map.search.api.dto.NodeSuggestion;
-import com.honggwart.map.search.service.SearchService;
 
 /**
  * 검색 API (API.md §1).
@@ -54,13 +52,9 @@ public class SearchController {
 
     /** 노드 상세. 데이터 원천은 PostgreSQL이다(SEARCH.md §5). */
     @GetMapping("/api/nodes/{nodeId}")
-    public NodeDetail node(@PathVariable("nodeId") long nodeId) {
+    public NodeDetailResponse node(@PathVariable("nodeId") long nodeId) {
         return searchService.findById(nodeId)
                 .orElseThrow(() -> new CustomException(
                         ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + nodeId));
-    }
-
-    /** 응답 단위는 node_id다. searchable=true인 노드만 나온다(SEARCH.md §2). */
-    public record AutocompleteResponse(List<NodeSuggestion> suggestions) {
     }
 }

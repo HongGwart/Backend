@@ -1,4 +1,4 @@
-package com.honggwart.map.search.indexer;
+package com.honggwart.map.domain.search.application;
 
 import java.util.List;
 import java.util.Map;
@@ -22,8 +22,9 @@ import com.honggwart.map.domain.node.dao.NodeAliasRepository;
 import com.honggwart.map.domain.node.dao.NodeRepository;
 import com.honggwart.map.domain.node.domain.event.NodeDeletedEvent;
 import com.honggwart.map.domain.node.domain.event.NodePersistedEvent;
-import com.honggwart.map.search.es.NodeDocument;
-import com.honggwart.map.search.es.NodeSearchRepository;
+import com.honggwart.map.domain.search.dao.NodeSearchRepository;
+import com.honggwart.map.domain.search.domain.NodeDocument;
+import com.honggwart.map.domain.search.domain.TokenGenerator;
 
 /**
  * ES 색인 동기화 (SEARCH.md §4·§6).

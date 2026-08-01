@@ -1,4 +1,4 @@
-package com.honggwart.map.search.indexer;
+package com.honggwart.map.domain.search.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

@@ -1,4 +1,4 @@
-package com.honggwart.map.search.indexer;
+package com.honggwart.map.domain.search.domain;
 
 import java.util.LinkedHashSet;
 import java.util.List;

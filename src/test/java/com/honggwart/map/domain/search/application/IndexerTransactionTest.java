@@ -1,4 +1,4 @@
-package com.honggwart.map.search.indexer;
+package com.honggwart.map.domain.search.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -17,8 +17,8 @@ import com.honggwart.map.domain.node.domain.Node;
 import com.honggwart.map.domain.node.dao.NodeRepository;
 import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.domain.routing.application.GraphRegistry;
-import com.honggwart.map.search.api.dto.NodeSuggestion;
-import com.honggwart.map.search.service.SearchService;
+import com.honggwart.map.domain.search.dto.response.NodeSuggestionResponse;
+import com.honggwart.map.domain.search.application.SearchService;
 import com.honggwart.map.support.IntegrationTestSupport;
 
 /**
@@ -93,8 +93,8 @@ class IndexerTransactionTest extends IntegrationTestSupport {
             nodeId = saved.getId();
 
             // 동기 색인이므로 호출자가 결과를 기다린다 — 별도 대기 없이 바로 검색돼야 한다.
-            List<NodeSuggestion> suggestions = searchService.autocomplete(고유_검색어, 10);
-            assertThat(suggestions).extracting(NodeSuggestion::nodeId).contains(nodeId);
+            List<NodeSuggestionResponse> suggestions = searchService.autocomplete(고유_검색어, 10);
+            assertThat(suggestions).extracting(NodeSuggestionResponse::nodeId).contains(nodeId);
         } finally {
             if (nodeId != null) {
                 nodeCommandService.deleteNode(nodeId);
@@ -109,7 +109,7 @@ class IndexerTransactionTest extends IntegrationTestSupport {
         Node saved = transactionTemplate.execute(status -> nodeCommandService.saveNode(newNode()));
         long nodeId = saved.getId();
         assertThat(searchService.autocomplete(고유_검색어, 10))
-                .extracting(NodeSuggestion::nodeId).contains(nodeId);
+                .extracting(NodeSuggestionResponse::nodeId).contains(nodeId);
 
         nodeCommandService.deleteNode(nodeId);
         graphRegistry.reload();
@@ -152,7 +152,7 @@ class IndexerTransactionTest extends IntegrationTestSupport {
             nodeCommandService.addAlias(nodeId, "제타오메가");
 
             assertThat(searchService.autocomplete("제타오메가", 10))
-                    .extracting(NodeSuggestion::nodeId).contains(nodeId);
+                    .extracting(NodeSuggestionResponse::nodeId).contains(nodeId);
         } finally {
             nodeCommandService.deleteNode(nodeId);
             graphRegistry.reload();

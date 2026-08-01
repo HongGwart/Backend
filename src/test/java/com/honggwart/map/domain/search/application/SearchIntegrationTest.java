@@ -1,4 +1,4 @@
-package com.honggwart.map.search;
+package com.honggwart.map.domain.search.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -11,11 +11,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
 
 import com.honggwart.map.global.config.ElasticsearchConfig;
-import com.honggwart.map.search.api.dto.NodeDetail;
-import com.honggwart.map.search.api.dto.NodeSuggestion;
-import com.honggwart.map.search.es.NodeDocument;
-import com.honggwart.map.search.indexer.NodeIndexer;
-import com.honggwart.map.search.service.SearchService;
+import com.honggwart.map.domain.search.dto.response.NodeDetailResponse;
+import com.honggwart.map.domain.search.dto.response.NodeSuggestionResponse;
+import com.honggwart.map.domain.search.domain.NodeDocument;
+import com.honggwart.map.domain.search.application.NodeIndexer;
+import com.honggwart.map.domain.search.application.SearchService;
 import com.honggwart.map.support.IntegrationTestSupport;
 
 /**
@@ -54,22 +54,22 @@ class SearchIntegrationTest extends IntegrationTestSupport {
     @Test
     @DisplayName("q=공학 → 건물과 강의실이 모두 후보로 나온다 (Definition of Done 3)")
     void koreanPrefixReturnsBuildingAndRooms() {
-        List<NodeSuggestion> suggestions = searchService.autocomplete("공학", 10);
+        List<NodeSuggestionResponse> suggestions = searchService.autocomplete("공학", 10);
 
         assertThat(suggestions).isNotEmpty();
-        assertThat(suggestions).extracting(NodeSuggestion::nodeId).contains(공학관, 공학관_501호);
-        assertThat(suggestions).extracting(NodeSuggestion::displayName)
+        assertThat(suggestions).extracting(NodeSuggestionResponse::nodeId).contains(공학관, 공학관_501호);
+        assertThat(suggestions).extracting(NodeSuggestionResponse::displayName)
                 .contains("공학관", "공학관 501호");
     }
 
     @Test
     @DisplayName("q=T → 별칭으로 색인된 노드들이 나오고 같은 nodeId가 중복되지 않는다")
     void aliasPrefixIsDistinctByNode() {
-        List<NodeSuggestion> suggestions = searchService.autocomplete("T", 20);
+        List<NodeSuggestionResponse> suggestions = searchService.autocomplete("T", 20);
 
         assertThat(suggestions).isNotEmpty();
         // 한 노드가 여러 토큰('T동 501호', 'T501', 'T 501'…)에 걸려도 한 줄이어야 한다.
-        assertThat(suggestions).extracting(NodeSuggestion::nodeId).doesNotHaveDuplicates();
+        assertThat(suggestions).extracting(NodeSuggestionResponse::nodeId).doesNotHaveDuplicates();
     }
 
     @Test
@@ -78,7 +78,7 @@ class SearchIntegrationTest extends IntegrationTestSupport {
         for (String query : List.of("T501", "T동 501", "공학관 501", "501호")) {
             assertThat(searchService.autocomplete(query, 10))
                     .as("q=%s", query)
-                    .extracting(NodeSuggestion::nodeId)
+                    .extracting(NodeSuggestionResponse::nodeId)
                     .contains(공학관_501호);
         }
     }
@@ -87,7 +87,7 @@ class SearchIntegrationTest extends IntegrationTestSupport {
     @DisplayName("대소문자를 가리지 않는다 (t501 → T501)")
     void queryIsCaseInsensitive() {
         assertThat(searchService.autocomplete("t501", 10))
-                .extracting(NodeSuggestion::nodeId)
+                .extracting(NodeSuggestionResponse::nodeId)
                 .contains(공학관_501호);
     }
 
@@ -110,7 +110,7 @@ class SearchIntegrationTest extends IntegrationTestSupport {
     @Test
     @DisplayName("편의시설은 category가 채워지고 일반 노드는 null이다")
     void categoryPresentOnlyForFacilities() {
-        List<NodeSuggestion> cafe = searchService.autocomplete("카페", 10);
+        List<NodeSuggestionResponse> cafe = searchService.autocomplete("카페", 10);
         assertThat(cafe).filteredOn(suggestion -> suggestion.nodeId() == 학생회관_카페)
                 .singleElement()
                 .satisfies(suggestion -> assertThat(suggestion.category()).isEqualTo("CAFE"));
@@ -132,7 +132,7 @@ class SearchIntegrationTest extends IntegrationTestSupport {
     @Test
     @DisplayName("findById는 RDB에서 상세를 읽는다 — parent·entrances·facility 포함")
     void findByIdReadsFromRelationalDatabase() {
-        NodeDetail detail = searchService.findById(공학관_501호).orElseThrow();
+        NodeDetailResponse detail = searchService.findById(공학관_501호).orElseThrow();
 
         assertThat(detail.nodeType()).isEqualTo("POI");
         assertThat(detail.displayName()).isEqualTo("공학관 501호");
@@ -146,18 +146,18 @@ class SearchIntegrationTest extends IntegrationTestSupport {
     @Test
     @DisplayName("건물 상세에는 ENTRANCE 자식이 대표 입구 플래그와 함께 담긴다")
     void buildingDetailListsEntrances() {
-        NodeDetail detail = searchService.findById(공학관).orElseThrow();
+        NodeDetailResponse detail = searchService.findById(공학관).orElseThrow();
 
         assertThat(detail.entrances()).hasSize(3)
-                .extracting(NodeDetail.EntranceSummary::name)
+                .extracting(NodeDetailResponse.EntranceSummary::name)
                 .containsExactlyInAnyOrder("정문", "후문", "3층 연결통로");
-        assertThat(detail.entrances()).filteredOn(NodeDetail.EntranceSummary::isPrimary).hasSize(1);
+        assertThat(detail.entrances()).filteredOn(NodeDetailResponse.EntranceSummary::isPrimary).hasSize(1);
     }
 
     @Test
     @DisplayName("교외 상점 상세는 facility.onCampus = false")
     void offCampusShopDetail() {
-        NodeDetail detail = searchService.findById(교외상점).orElseThrow();
+        NodeDetailResponse detail = searchService.findById(교외상점).orElseThrow();
 
         assertThat(detail.facility()).isNotNull();
         assertThat(detail.facility().onCampus()).isFalse();
