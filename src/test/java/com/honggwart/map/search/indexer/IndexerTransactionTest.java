@@ -12,7 +12,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.honggwart.map.admin.service.NodeCommandService;
-import com.honggwart.map.config.ElasticsearchConfig;
+import com.honggwart.map.global.config.ElasticsearchConfig;
 import com.honggwart.map.domain.node.Node;
 import com.honggwart.map.domain.node.NodeRepository;
 import com.honggwart.map.domain.node.NodeType;

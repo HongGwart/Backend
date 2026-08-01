@@ -1,4 +1,4 @@
-package com.honggwart.map.config;
+package com.honggwart.map.global.config;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

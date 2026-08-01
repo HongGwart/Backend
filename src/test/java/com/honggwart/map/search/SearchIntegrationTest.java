@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
 
-import com.honggwart.map.config.ElasticsearchConfig;
+import com.honggwart.map.global.config.ElasticsearchConfig;
 import com.honggwart.map.search.api.dto.NodeDetail;
 import com.honggwart.map.search.api.dto.NodeSuggestion;
 import com.honggwart.map.search.es.NodeDocument;
