@@ -9,6 +9,7 @@ import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
 import org.springframework.data.elasticsearch.core.IndexOperations;
 
 import com.honggwart.map.search.es.NodeDocument;
+import com.honggwart.map.search.indexer.NodeIndexer;
 
 /**
  * ES 인덱스 부트스트랩 (SEARCH.md §2).
@@ -27,14 +28,40 @@ public class ElasticsearchConfig implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(ElasticsearchConfig.class);
 
     private final ElasticsearchOperations elasticsearchOperations;
+    private final NodeIndexer nodeIndexer;
 
-    public ElasticsearchConfig(ElasticsearchOperations elasticsearchOperations) {
+    public ElasticsearchConfig(ElasticsearchOperations elasticsearchOperations, NodeIndexer nodeIndexer) {
         this.elasticsearchOperations = elasticsearchOperations;
+        this.nodeIndexer = nodeIndexer;
     }
 
     @Override
     public void run(ApplicationArguments args) {
         createIndexIfAbsent();
+        reindexIfEmpty();
+    }
+
+    /**
+     * 색인이 비어 있으면 DB로부터 다시 채운다.
+     *
+     * <p>ES는 <b>파생 저장소</b>라 원천(PostgreSQL)으로부터 언제든 복원 가능해야 한다. 특히 시드는
+     * Flyway가 DB에 직접 넣으므로 색인 이벤트가 발생하지 않는다 — 이 복구가 없으면 새 ES 볼륨으로
+     * 기동했을 때 <b>오류 없이 검색 결과만 비는</b> 상태가 된다.
+     *
+     * <p>비어 있을 때만 수행하므로 재기동 비용은 없다. 색인이 남아 있는데 내용이 낡은 경우는
+     * 관리자 API의 전체 재색인으로 처리한다(API.md §3).
+     */
+    private void reindexIfEmpty() {
+        long documentCount = elasticsearchOperations.count(
+                org.springframework.data.elasticsearch.client.elc.NativeQuery.builder()
+                        .withQuery(query -> query.matchAll(match -> match))
+                        .build(),
+                NodeDocument.class);
+        if (documentCount > 0) {
+            return;
+        }
+        int indexed = nodeIndexer.reindexAll();
+        log.info("색인이 비어 있어 DB로부터 {}건을 재색인했습니다", indexed);
     }
 
     /** 인덱스가 없으면 settings·mappings와 함께 생성한다. 이미 있으면 아무것도 하지 않는다. */

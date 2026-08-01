@@ -68,7 +68,7 @@
 - **검증**: `TokenGeneratorTest`, `SearchIntegrationTest`(Testcontainers ES), `IndexerTransactionTest`.
 
 ## Phase 4 — API  (참조: API.md)
-- [ ] 컨트롤러·HTTP DTO: `GET /api/search/autocomplete`, `GET /api/nodes/{id}`, `GET /api/route`.
+- [x] 컨트롤러·HTTP DTO: `GET /api/search/autocomplete`, `GET /api/nodes/{id}`, `GET /api/route`.
 - [ ] `/api/admin/**` 쓰기 엔드포인트(보안 적용은 보류 항목이나 라우트는 마련).
 - **검증**: 통합 테스트(수동 검증 curl 포함) → Definition of Done 전 항목 재확인.
 
@@ -367,6 +367,38 @@
   - **다음 반복 시작점**: Phase 4 API — `SearchController`(`/api/search/autocomplete`,
     `/api/nodes/{id}`), `RouteController`(`/api/route`), `ApiExceptionHandler`.
     **DoD 3·4·5가 여기서 초록불이 된다.**
+
+- **Iter 12 — Phase 4 API (A) / 사용자 대상 컨트롤러 — DoD 3·4·5 달성** ✅
+  - `SearchController`·`RouteController`·`ApiExceptionHandler`·`ErrorResponse`,
+    `RouteResponse` HTTP DTO 일습, `InvalidParameterException`·`RouteNotFoundException`.
+  - **판단 3건**:
+    1. **HTTP DTO를 도메인과 분리.** JSON 계약이 도메인 모델과 형태가 다르다 —
+       `polylineRange`는 객체가 아니라 **배열** `[start,end]`이고, `meta`는 FLOOR_CHANGE에만
+       나타나야 한다(`@JsonInclude(NON_NULL)`). 반면 `road`·`landmark`는 계약상 null로 노출된다.
+    2. **쿼리 파라미터는 컨트롤러에서 직접 검증**하고 `InvalidParameterException`으로 통일했다.
+       Bean Validation은 본문이 있는 요청(관리자 API)에 적용한다 — 쿼리 파라미터 검증 예외는
+       프레임워크 버전마다 타입이 달라 오류 응답 형태가 흔들린다.
+    3. **모든 4xx·5xx를 `{error:{code,message}}` 한 형태로** 모았다. 마지막 방어선은 예외
+       메시지를 그대로 내보내지 않는다(내부 구조 노출 방지) — 원인은 로그로만.
+  - ⚠️ **DoD를 막을 뻔한 구멍을 발견해 메웠다**: 시드는 Flyway가 DB에 직접 넣으므로 색인
+    이벤트가 발생하지 않는다. 새 ES 볼륨으로 기동하면 **오류 없이 검색 결과만 비는** 상태가 된다.
+    `ElasticsearchConfig`가 기동 시 색인이 비어 있으면 DB로부터 복구하도록 했다(ES는 파생
+    저장소이므로 원천에서 언제든 복원 가능해야 한다). 비어 있을 때만 돌아 재기동 비용은 없다.
+  - ℹ️ **`q=공학`은 퍼센트 인코딩이 필요하다.** 인코딩하지 않은 비ASCII 질의는 **Tomcat이
+    HTTP 파서 단계에서 400으로 거절**하며 애플리케이션에 도달조차 하지 않는다(로그 0건 확인).
+    RFC 3986상 정상 동작이고 브라우저·fetch·axios는 모두 자동 인코딩한다.
+    curl로 확인할 때만 `--data-urlencode` 또는 `%EA%B3%B5%ED%95%99`을 쓰면 된다.
+  - 검증: `./gradlew test` **184 tests BUILD SUCCESSFUL** (신규 21, `ApiContractTest`).
+    **실제 기동 + curl로 DoD 직접 확인**(`docker-compose down -v`로 볼륨까지 지운 뒤):
+    · DoD 1 `bootRun` → `Started MapApplication`, 그래프 37노드/45간선, 색인 12건 자동 복구
+    · DoD 2 `./gradlew test` 전체 통과
+    · DoD 3 `/api/search/autocomplete?q=공학` → 공학관·501호·401호·101호 4건
+    · DoD 4 `/api/route?fromNodeId=103&toNodeId=101` → routes 3개, 모드별 거리 58/58/62
+    · DoD 5 `/api/nodes/101` → parent·floor·roomNumber 포함 상세
+    · DoD 6 `flyway_schema_history` V1·V2 모두 `success=t`
+  - **다음 반복 시작점**: Phase 4 (B) — `/api/admin/**` 라우트.
+    `NodeCommandService`가 이미 쓰기·이벤트 발행을 담당하므로 컨트롤러는 얇다.
+    **이 항목이 남아 있어 아직 완료 선언하지 않는다.**
 
 ## 참조 문서
 - 인덱스: `.claude/PLAN.md` · 청사진: `.claude/ARCHITECTURE.md`
