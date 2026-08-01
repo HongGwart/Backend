@@ -7,7 +7,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.honggwart.map.common.exception.RouteNotFoundException;
+import com.honggwart.map.global.exception.CustomException;
+import com.honggwart.map.global.exception.ErrorCode;
 import com.honggwart.map.routing.api.dto.RouteResponse;
 import com.honggwart.map.routing.service.RouteResult;
 import com.honggwart.map.routing.service.RouteService;
@@ -43,7 +44,8 @@ public class RouteController {
 
         // 일부 모드만 실패하면 200이고 성립한 후보만 담긴다. 전 모드 실패일 때만 404다.
         if (results.isEmpty()) {
-            throw new RouteNotFoundException(fromNodeId, toNodeId);
+            throw new CustomException(ErrorCode.ROUTE_NOT_FOUND,
+                    "경로를 찾을 수 없습니다: %d → %d".formatted(fromNodeId, toNodeId));
         }
         return RouteResponse.from(results);
     }

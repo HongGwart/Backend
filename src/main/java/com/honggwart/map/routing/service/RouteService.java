@@ -8,7 +8,8 @@ import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.honggwart.map.common.exception.NodeNotFoundException;
+import com.honggwart.map.global.exception.CustomException;
+import com.honggwart.map.global.exception.ErrorCode;
 import com.honggwart.map.domain.graph.EdgeType;
 import com.honggwart.map.domain.node.Node;
 import com.honggwart.map.domain.node.NodeRepository;
@@ -47,7 +48,7 @@ public class RouteService {
      * @param modes 비어 있으면 전체 모드를 계산한다. 반환 순서는 항상 {@link RoutingMode} 선언
      *              순서이며, 요청한 집합의 순서에 좌우되지 않는다(API.md §2 "순서 고정").
      * @return 성립한 후보만 담긴 목록. 전 모드 실패면 빈 목록이며 호출부가 404로 매핑한다.
-     * @throws NodeNotFoundException 존재하지 않는 nodeId
+     * @throws CustomException 존재하지 않는 nodeId ({@link ErrorCode#NODE_NOT_FOUND})
      */
     @Transactional(readOnly = true)
     public List<RouteResult> route(long fromNodeId, long toNodeId, Set<RoutingMode> modes) {
@@ -80,7 +81,8 @@ public class RouteService {
      */
     private Endpoints resolveEndpoints(long nodeId) {
         Node node = nodeRepository.findById(nodeId)
-                .orElseThrow(() -> new NodeNotFoundException(nodeId));
+                .orElseThrow(() -> new CustomException(
+                        ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + nodeId));
 
         if (node.getNodeType() != NodeType.SYMBOLIC) {
             return new Endpoints(nodeId, List.of(nodeId), false);

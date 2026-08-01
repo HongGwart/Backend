@@ -7,8 +7,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.honggwart.map.common.exception.InvalidParameterException;
-import com.honggwart.map.common.exception.NodeNotFoundException;
+import com.honggwart.map.global.exception.CustomException;
+import com.honggwart.map.global.exception.ErrorCode;
 import com.honggwart.map.search.api.dto.NodeDetail;
 import com.honggwart.map.search.api.dto.NodeSuggestion;
 import com.honggwart.map.search.service.SearchService;
@@ -43,10 +43,11 @@ public class SearchController {
 
         String trimmed = query == null ? "" : query.trim();
         if (trimmed.isEmpty()) {
-            throw new InvalidParameterException("q는 1자 이상이어야 합니다");
+            throw new CustomException(ErrorCode.INVALID_PARAMETER, "q는 1자 이상이어야 합니다");
         }
         if (limit < 1 || limit > MAX_LIMIT) {
-            throw new InvalidParameterException("limit은 1 이상 %d 이하여야 합니다".formatted(MAX_LIMIT));
+            throw new CustomException(ErrorCode.INVALID_PARAMETER,
+                    "limit은 1 이상 %d 이하여야 합니다".formatted(MAX_LIMIT));
         }
         return new AutocompleteResponse(searchService.autocomplete(trimmed, limit));
     }
@@ -55,7 +56,8 @@ public class SearchController {
     @GetMapping("/api/nodes/{nodeId}")
     public NodeDetail node(@PathVariable("nodeId") long nodeId) {
         return searchService.findById(nodeId)
-                .orElseThrow(() -> new NodeNotFoundException(nodeId));
+                .orElseThrow(() -> new CustomException(
+                        ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + nodeId));
     }
 
     /** 응답 단위는 node_id다. searchable=true인 노드만 나온다(SEARCH.md §2). */
