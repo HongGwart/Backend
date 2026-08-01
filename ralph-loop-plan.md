@@ -59,7 +59,7 @@
 
 ## Phase 3 — Routing & Search  (DATA_MODEL 후 병행)
 ### Routing (참조: ROUTING.md)
-- [ ] 인메모리 그래프 로더, 모드별 가중치 배수(§2), 가상 노드 다중출발/다중도착 Dijkstra(§4),
+- [x] 인메모리 그래프 로더, 모드별 가중치 배수(§2), 가상 노드 다중출발/다중도착 Dijkstra(§4),
       실외 회전만 생성하는 step 추출(§5), `RouteService`가 `routes[]` 반환(§6).
 - **검증**: Dijkstra 단위 테스트 + `usedTarget`/실외 회전 규칙 테스트.
 ### Search (참조: SEARCH.md)
@@ -255,6 +255,34 @@
   - **다음 반복 시작점**: Phase 3 Routing (C) — `RouteService`가 `routes[]` 반환(ROUTING.md §6).
     summary(bound·features·floorChanges), from/to(usedNodeId·entranceName·multiEntrance),
     polyline 조립. **모드별 후보를 병합하지 말 것**(동일 경로도 별도 원소).
+
+- **Iter 8 — Phase 3 Routing (C) / RouteService — Routing 완료** ✅
+  - `RouteResult`(+Summary·Bound·Features·Endpoint·PolylinePoint), `RouteService`,
+    `NodeNotFoundException`.
+  - **판단 3건**:
+    1. **반환 순서를 요청 집합과 분리했다.** `Set<RoutingMode>`는 순서가 없으므로 요청 순서를
+       따르면 순서가 비결정적이 된다. `RoutingMode.values()`를 돌며 필터링해
+       **항상 선언 순서**를 보장한다(API.md §2 "순서 고정" = Figma chip 배치 순서).
+    2. **`floorChanges`는 간선 수가 아니라 안내 횟수**(FLOOR_CHANGE step 수). 1층→5층 계단은
+       간선 3개지만 사용자에겐 "한 번의 층 이동"이다. 반면 `features.stairs`는 **간선 통과 수**라
+       3이다 — 둘의 의미가 다르므로 테스트로 함께 못박았다(stairs=3 ∧ floorChanges=1).
+    3. **`summary.distanceMeters`는 raw weight 합**(모드 배수 미적용). 실외 경로의 탐색 비용은
+       배수 때문에 553이지만 사용자에게 보이는 거리는 177이어야 한다.
+  - **폴백 분기를 위해서만 임시 데이터를 만들었다**(`EntranceFallbackTest`). 시드의 건물은 모두
+    출입구가 있어 ROUTING.md §4의 "ENTRANCE 자손이 없을 때" 분기가 실행되지 않기 때문이다.
+    ⚠️ **롤백에 기대지 않고 명시적으로 정리했다** — `@Transactional` 롤백은 DB만 되돌리고
+    `GraphRegistry` 스냅샷에는 유령 노드가 남아 같은 컨텍스트의 다른 테스트를 오염시킨다.
+    인메모리 캐시는 트랜잭션을 따라 되돌아가지 않는다.
+  - 검증: `./gradlew test` **125 tests BUILD SUCCESSFUL** (신규 23). 빨간불 없음.
+    · RouteIntegration: polyline 9점·좌표/층/indoor, raw 거리(177/185), duration, bound 포함관계,
+      features(stairs 3 vs elevators 1), floorChanges=1, step 거리 합 = summary, DEPART~ARRIVE.
+    · MultiRoute: 후보 3개 선언 순서, **요청 순서 무관**, **동일 경로 병합 안 함**,
+      모드별 summary 차이(177/185/177), 전 모드 실패 시 빈 목록, 미존재 노드 예외.
+    · MultiEntrance: 최단 입구 선택(후문), multiEntrance 플래그, **모드별 usedNodeId 분기**
+      (SHORTEST=후문 / INDOOR=정문), SYMBOLIC↔SYMBOLIC 양끝 입구 치환(13↔23), 비SYMBOLIC 처리.
+  - **다음 반복 시작점**: Phase 3 Search — `TokenGenerator` 먼저(SEARCH.md §3, DB·ES 불필요한
+    순수 단위). 그다음 `NodeDocument`·`ElasticsearchConfig`(§2 settings)·`ESSearchService`(§5)·
+    `NodeIndexer`(§4 AFTER_COMMIT).
 
 ## 참조 문서
 - 인덱스: `.claude/PLAN.md` · 청사진: `.claude/ARCHITECTURE.md`
