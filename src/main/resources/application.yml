@@ -1,19 +1,31 @@
+# 이 파일은 프로파일 조립만 한다. 실제 설정값은 관심사별·환경별 파일에 있다.
+#
+# 두 축으로 나뉜다.
+#   - 환경 프로파일 (local/dev/prod/test): SPRING_PROFILES_ACTIVE 로 하나 고른다.
+#     각 그룹이 공용 datasource 프로파일을 함께 끌어온다.
+#   - 관심사 프로파일 (elasticsearch/flyway): 환경과 무관하게 항상 포함한다.
+#
+# profiles.active 의 기본값은 gdsc-server에는 없는 항목이다. gdsc는 배포·실행 시점에
+# SPRING_PROFILES_ACTIVE 를 항상 넣어주지만 여기서는 SPRING_PROFILES_ACTIVE 없이
+# `./gradlew bootRun` 을 돌리는 절차를 유지해야 해서 기본값을 둔다.
+#
+# profiles.default 로는 안 된다 — include 가 active 집합을 채우는 순간 default 는
+# 무시되어 datasource 프로파일이 활성화되지 않고 기동이 실패한다.
+# 환경변수 SPRING_PROFILES_ACTIVE 가 있으면 우선순위상 그쪽이 이긴다.
 spring:
   application:
     name: map
-  datasource:
-    url: jdbc:postgresql://localhost:5432/honggwart
-    username: honggwart
-    password: honggwart
-    driver-class-name: org.postgresql.Driver
-  jpa:
-    hibernate:
-      ddl-auto: validate          # Flyway가 DDL을 관리, JPA는 검증만
-    properties:
-      hibernate.format_sql: true
-  flyway:
-    enabled: true
-    locations: classpath:db/migration
-    baseline-on-migrate: false
-  elasticsearch:
-    uris: http://localhost:9200
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:local}
+    group:
+      test: "test"
+      local: "local, datasource"
+      dev: "dev, datasource"
+      prod: "prod, datasource"
+    include:
+      - elasticsearch
+      - flyway
+
+logging:
+  level:
+    com.honggwart.map.domain.*.api.*: info

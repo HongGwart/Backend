@@ -3,6 +3,7 @@ package com.honggwart.map.support;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ActiveProfiles;
 
 import com.honggwart.map.global.config.JpaConfig;
 
@@ -26,6 +27,7 @@ import com.honggwart.map.global.config.JpaConfig;
  * (3.x의 {@code ...test.autoconfigure.orm.jpa} / {@code ...test.autoconfigure.jdbc}가 아니다).
  */
 @DataJpaTest
+@ActiveProfiles("test")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({PostgresContainerConfiguration.class, JpaConfig.class})
 public abstract class DataJpaTestSupport {
