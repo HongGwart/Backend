@@ -1,4 +1,4 @@
-package com.honggwart.map.search.service;
+package com.honggwart.map.domain.search.application;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -18,9 +18,9 @@ import com.honggwart.map.domain.facility.dao.FacilityRepository;
 import com.honggwart.map.domain.node.domain.Node;
 import com.honggwart.map.domain.node.dao.NodeRepository;
 import com.honggwart.map.domain.node.domain.NodeType;
-import com.honggwart.map.search.api.dto.NodeDetail;
-import com.honggwart.map.search.api.dto.NodeSuggestion;
-import com.honggwart.map.search.es.NodeDocument;
+import com.honggwart.map.domain.search.dto.response.NodeDetailResponse;
+import com.honggwart.map.domain.search.dto.response.NodeSuggestionResponse;
+import com.honggwart.map.domain.search.domain.NodeDocument;
 
 /**
  * Elasticsearch 기반 자동완성 구현 (SEARCH.md §5).
@@ -47,7 +47,7 @@ public class ESSearchService implements SearchService {
     }
 
     @Override
-    public List<NodeSuggestion> autocomplete(String query, int limit) {
+    public List<NodeSuggestionResponse> autocomplete(String query, int limit) {
         // 정규화(NFC·소문자·공백 단일화)는 §2의 char_filter와 lowercase 필터가 색인·질의에 동일하게
         // 적용하므로 클라이언트 측은 trim만 한다.
         String text = query == null ? "" : query.trim();
@@ -82,13 +82,13 @@ public class ESSearchService implements SearchService {
         // 노드당 도큐먼트가 하나라 중복은 구조적으로 생기지 않지만, 색인이 깨져 같은 노드가
         // 두 도큐먼트로 남는 경우에도 응답이 한 줄로 유지되도록 한 번 더 접는다(§5-4).
         LinkedHashSet<Long> seen = new LinkedHashSet<>();
-        List<NodeSuggestion> suggestions = new ArrayList<>();
+        List<NodeSuggestionResponse> suggestions = new ArrayList<>();
         for (SearchHit<NodeDocument> hit : hits) {
             NodeDocument document = hit.getContent();
             if (document.getNodeId() == null || !seen.add(document.getNodeId())) {
                 continue;
             }
-            suggestions.add(new NodeSuggestion(
+            suggestions.add(new NodeSuggestionResponse(
                     document.getNodeId(),
                     document.getDisplayName(),
                     document.getNodeType(),
@@ -99,29 +99,29 @@ public class ESSearchService implements SearchService {
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<NodeDetail> findById(long nodeId) {
+    public Optional<NodeDetailResponse> findById(long nodeId) {
         return nodeRepository.findById(nodeId).map(this::toDetail);
     }
 
-    private NodeDetail toDetail(Node node) {
+    private NodeDetailResponse toDetail(Node node) {
         Node parent = node.getParentNode();
-        NodeDetail.ParentSummary parentSummary = parent == null
+        NodeDetailResponse.ParentSummary parentSummary = parent == null
                 ? null
-                : new NodeDetail.ParentSummary(parent.getId(), parent.getDisplayName());
+                : new NodeDetailResponse.ParentSummary(parent.getId(), parent.getDisplayName());
 
-        List<NodeDetail.EntranceSummary> entrances = nodeRepository
+        List<NodeDetailResponse.EntranceSummary> entrances = nodeRepository
                 .findAllByParentNodeIdAndNodeType(node.getId(), NodeType.ENTRANCE).stream()
-                .map(entrance -> new NodeDetail.EntranceSummary(
+                .map(entrance -> new NodeDetailResponse.EntranceSummary(
                         entrance.getId(),
                         entrance.getName(),
                         Boolean.TRUE.equals(entrance.getProperties().get("isPrimary"))))
                 .toList();
 
-        NodeDetail.FacilitySummary facility = facilityRepository.findByNodeId(node.getId())
-                .map(row -> new NodeDetail.FacilitySummary(row.getCategory(), row.isOnCampus()))
+        NodeDetailResponse.FacilitySummary facility = facilityRepository.findByNodeId(node.getId())
+                .map(row -> new NodeDetailResponse.FacilitySummary(row.getCategory(), row.isOnCampus()))
                 .orElse(null);
 
-        return new NodeDetail(
+        return new NodeDetailResponse(
                 node.getId(),
                 node.getNodeType().name(),
                 node.getDisplayName(),

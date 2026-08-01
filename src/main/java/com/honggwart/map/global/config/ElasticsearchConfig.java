@@ -8,8 +8,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
 import org.springframework.data.elasticsearch.core.IndexOperations;
 
-import com.honggwart.map.search.es.NodeDocument;
-import com.honggwart.map.search.indexer.NodeIndexer;
+import com.honggwart.map.domain.search.domain.NodeDocument;
+import com.honggwart.map.domain.search.application.NodeIndexer;
 
 /**
  * ES 인덱스 부트스트랩 (SEARCH.md §2).

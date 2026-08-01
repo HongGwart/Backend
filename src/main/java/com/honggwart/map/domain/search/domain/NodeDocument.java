@@ -1,4 +1,4 @@
-package com.honggwart.map.search.es;
+package com.honggwart.map.domain.search.domain;
 
 import java.util.List;
 

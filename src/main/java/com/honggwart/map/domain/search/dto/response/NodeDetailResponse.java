@@ -1,4 +1,4 @@
-package com.honggwart.map.search.api.dto;
+package com.honggwart.map.domain.search.dto.response;
 
 import java.util.List;
 
@@ -8,7 +8,7 @@ import java.util.List;
  * <p>데이터 원천은 <b>PostgreSQL</b>이다. ES는 검색용이고 상세 조회는 RDB가 진실의 원천이다
  * (SEARCH.md §5).
  */
-public record NodeDetail(
+public record NodeDetailResponse(
         long nodeId,
         String nodeType,
         String displayName,

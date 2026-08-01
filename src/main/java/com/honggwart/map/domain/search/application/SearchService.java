@@ -1,10 +1,10 @@
-package com.honggwart.map.search.service;
+package com.honggwart.map.domain.search.application;
 
 import java.util.List;
 import java.util.Optional;
 
-import com.honggwart.map.search.api.dto.NodeDetail;
-import com.honggwart.map.search.api.dto.NodeSuggestion;
+import com.honggwart.map.domain.search.dto.response.NodeDetailResponse;
+import com.honggwart.map.domain.search.dto.response.NodeSuggestionResponse;
 
 /**
  * 검색 추상화 (SEARCH.md §1).
@@ -19,8 +19,8 @@ public interface SearchService {
      *
      * @return 같은 노드가 여러 토큰에 걸려도 <b>한 줄</b>로 반환한다.
      */
-    List<NodeSuggestion> autocomplete(String query, int limit);
+    List<NodeSuggestionResponse> autocomplete(String query, int limit);
 
     /** 노드 상세. ES가 아니라 RDB에서 읽는다. */
-    Optional<NodeDetail> findById(long nodeId);
+    Optional<NodeDetailResponse> findById(long nodeId);
 }
