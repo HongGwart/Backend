@@ -11,8 +11,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import com.honggwart.map.domain.graph.EdgeType;
-import com.honggwart.map.domain.node.NodeType;
+import com.honggwart.map.domain.graph.domain.EdgeType;
+import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.routing.algorithm.Dijkstra;
 import com.honggwart.map.routing.service.RoutingMode;
 import com.honggwart.map.support.IntegrationTestSupport;

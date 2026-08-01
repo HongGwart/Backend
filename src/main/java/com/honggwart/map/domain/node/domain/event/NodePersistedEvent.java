@@ -1,4 +1,4 @@
-package com.honggwart.map.search.indexer;
+package com.honggwart.map.domain.node.domain.event;
 
 /**
  * 노드 색인 갱신이 필요한 변경이 커밋됐음을 알린다 (SEARCH.md §4).

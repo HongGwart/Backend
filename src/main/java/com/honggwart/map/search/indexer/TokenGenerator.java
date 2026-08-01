@@ -3,9 +3,9 @@ package com.honggwart.map.search.indexer;
 import java.util.LinkedHashSet;
 import java.util.List;
 
-import com.honggwart.map.domain.node.Node;
-import com.honggwart.map.domain.node.NodeAlias;
-import com.honggwart.map.domain.node.NodeType;
+import com.honggwart.map.domain.node.domain.Node;
+import com.honggwart.map.domain.node.domain.NodeAlias;
+import com.honggwart.map.domain.node.domain.NodeType;
 
 /**
  * 색인용 토큰 펼침 (SEARCH.md §3).

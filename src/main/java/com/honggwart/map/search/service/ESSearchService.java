@@ -13,11 +13,11 @@ import org.springframework.data.elasticsearch.core.SearchHits;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.honggwart.map.domain.facility.Facility;
-import com.honggwart.map.domain.facility.FacilityRepository;
-import com.honggwart.map.domain.node.Node;
-import com.honggwart.map.domain.node.NodeRepository;
-import com.honggwart.map.domain.node.NodeType;
+import com.honggwart.map.domain.facility.domain.Facility;
+import com.honggwart.map.domain.facility.dao.FacilityRepository;
+import com.honggwart.map.domain.node.domain.Node;
+import com.honggwart.map.domain.node.dao.NodeRepository;
+import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.search.api.dto.NodeDetail;
 import com.honggwart.map.search.api.dto.NodeSuggestion;
 import com.honggwart.map.search.es.NodeDocument;

@@ -1,9 +1,11 @@
-package com.honggwart.map.domain.facility;
+package com.honggwart.map.domain.facility.dao;
 
 import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+
+import com.honggwart.map.domain.facility.domain.Facility;
 
 public interface FacilityRepository extends JpaRepository<Facility, Long> {
 

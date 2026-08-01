@@ -1,4 +1,4 @@
-package com.honggwart.map.domain.node;
+package com.honggwart.map.domain.node.domain;
 
 import java.util.LinkedHashMap;
 import java.util.Map;

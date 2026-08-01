@@ -9,12 +9,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import com.honggwart.map.domain.graph.Edge;
-import com.honggwart.map.domain.graph.EdgeRepository;
-import com.honggwart.map.domain.graph.EdgeType;
-import com.honggwart.map.domain.node.Node;
-import com.honggwart.map.domain.node.NodeRepository;
-import com.honggwart.map.domain.node.NodeType;
+import com.honggwart.map.domain.graph.domain.Edge;
+import com.honggwart.map.domain.graph.dao.EdgeRepository;
+import com.honggwart.map.domain.graph.domain.EdgeType;
+import com.honggwart.map.domain.node.domain.Node;
+import com.honggwart.map.domain.node.dao.NodeRepository;
+import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.routing.graph.GraphRegistry;
 import com.honggwart.map.support.IntegrationTestSupport;
 

@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.honggwart.map.domain.node.NodeType;
+import com.honggwart.map.domain.node.domain.NodeType;
 
 /**
  * 불변 그래프 스냅샷 — 노드 맵 + 인접 리스트.

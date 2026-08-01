@@ -5,8 +5,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
-import com.honggwart.map.domain.graph.EdgeType;
-import com.honggwart.map.domain.node.NodeType;
+import com.honggwart.map.domain.graph.domain.EdgeType;
+import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.routing.graph.EdgeRef;
 import com.honggwart.map.routing.graph.GraphNode;
 import com.honggwart.map.routing.graph.GraphSnapshot;

@@ -2,7 +2,7 @@ package com.honggwart.map.routing.algorithm;
 
 import java.util.Map;
 
-import com.honggwart.map.domain.graph.EdgeType;
+import com.honggwart.map.domain.graph.domain.EdgeType;
 import com.honggwart.map.routing.service.RoutingMode;
 
 /**

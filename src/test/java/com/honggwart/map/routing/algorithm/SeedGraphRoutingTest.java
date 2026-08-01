@@ -9,8 +9,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import com.honggwart.map.domain.node.NodeRepository;
-import com.honggwart.map.domain.node.NodeType;
+import com.honggwart.map.domain.node.dao.NodeRepository;
+import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.routing.graph.GraphRegistry;
 import com.honggwart.map.routing.graph.GraphSnapshot;
 import com.honggwart.map.routing.service.RoutingMode;
@@ -51,7 +51,7 @@ class SeedGraphRoutingTest extends IntegrationTestSupport {
             return List.of(nodeId);
         }
         return nodeRepository.findEntranceDescendants(nodeId).stream()
-                .map(com.honggwart.map.domain.node.Node::getId)
+                .map(com.honggwart.map.domain.node.domain.Node::getId)
                 .toList();
     }
 
@@ -145,9 +145,9 @@ class SeedGraphRoutingTest extends IntegrationTestSupport {
         assertThat(stairs.edgePath())
                 .allSatisfy(id -> assertThat(graph.edge(id)).isNotNull())
                 .anySatisfy(id -> assertThat(graph.edge(id).edgeType())
-                        .isEqualTo(com.honggwart.map.domain.graph.EdgeType.STAIR));
+                        .isEqualTo(com.honggwart.map.domain.graph.domain.EdgeType.STAIR));
         assertThat(elevator.edgePath())
                 .anySatisfy(id -> assertThat(graph.edge(id).edgeType())
-                        .isEqualTo(com.honggwart.map.domain.graph.EdgeType.ELEVATOR));
+                        .isEqualTo(com.honggwart.map.domain.graph.domain.EdgeType.ELEVATOR));
     }
 }

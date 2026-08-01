@@ -9,7 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import com.honggwart.map.domain.graph.EdgeType;
+import com.honggwart.map.domain.graph.domain.EdgeType;
 import com.honggwart.map.routing.algorithm.Dijkstra;
 import com.honggwart.map.routing.graph.GraphRegistry;
 import com.honggwart.map.routing.graph.GraphSnapshot;

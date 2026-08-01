@@ -2,7 +2,7 @@ package com.honggwart.map.routing.graph;
 
 import java.util.Map;
 
-import com.honggwart.map.domain.node.NodeType;
+import com.honggwart.map.domain.node.domain.NodeType;
 
 /**
  * 인메모리 그래프의 노드. JPA 엔티티가 아니라 값 객체다.

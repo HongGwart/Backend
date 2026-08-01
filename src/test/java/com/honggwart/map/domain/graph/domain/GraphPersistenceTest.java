@@ -1,4 +1,4 @@
-package com.honggwart.map.domain.graph;
+package com.honggwart.map.domain.graph.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -8,9 +8,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import com.honggwart.map.domain.node.Node;
-import com.honggwart.map.domain.node.NodeRepository;
-import com.honggwart.map.domain.node.NodeType;
+import com.honggwart.map.domain.node.domain.Node;
+import com.honggwart.map.domain.node.dao.NodeRepository;
+import com.honggwart.map.domain.node.domain.NodeType;
+import com.honggwart.map.domain.graph.dao.EdgeRepository;
 import com.honggwart.map.support.DataJpaTestSupport;
 
 import jakarta.persistence.EntityManager;
