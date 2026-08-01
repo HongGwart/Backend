@@ -9,6 +9,7 @@ import com.honggwart.map.domain.graph.Edge;
 import com.honggwart.map.domain.graph.EdgeRepository;
 import com.honggwart.map.domain.node.Node;
 import com.honggwart.map.domain.node.NodeRepository;
+import com.honggwart.map.domain.node.NodeType;
 
 /**
  * DB → 인메모리 그래프 스냅샷 변환 (ROUTING.md §3).
@@ -34,9 +35,19 @@ public class GraphLoader {
      */
     @Transactional(readOnly = true)
     public GraphSnapshot load() {
-        List<GraphNode> nodes = nodeRepository.findAllTraversable().stream()
+        // 통행 가능한 노드: SYMBOLIC 제외 조건을 쿼리에 건다(ROUTING.md §3의 명시적 요구).
+        List<GraphNode> nodes = new java.util.ArrayList<>(
+                nodeRepository.findAllTraversable().stream()
+                        .map(GraphLoader::toGraphNode)
+                        .toList());
+
+        // SYMBOLIC은 별도로 읽어 <b>이름 해석용 메타데이터</b>로만 넘긴다.
+        // step의 context.buildingName이 "가장 가까운 SYMBOLIC 조상의 이름"이라 이름은 필요하지만,
+        // 통행 대상은 아니다. GraphSnapshot.of가 둘을 구분해 인접 리스트에서는 계속 배제한다.
+        nodes.addAll(nodeRepository.findAllByNodeType(NodeType.SYMBOLIC).stream()
                 .map(GraphLoader::toGraphNode)
-                .toList();
+                .toList());
+
         List<EdgeRef> edges = edgeRepository.findAllWithNodes().stream()
                 .map(GraphLoader::toEdgeRef)
                 .toList();

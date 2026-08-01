@@ -18,20 +18,33 @@ import com.honggwart.map.domain.node.NodeType;
  */
 public final class GraphSnapshot {
 
-    private final Map<Long, GraphNode> nodes;
+    /** 통행 가능한 노드만. Dijkstra가 보는 세계다. */
+    private final Map<Long, GraphNode> traversable;
+
+    /**
+     * <b>SYMBOLIC 포함</b> 전체 노드의 메타데이터.
+     *
+     * <p>SYMBOLIC은 통행 대상이 아니지만 이름은 필요하다 — step의 {@code context.buildingName}이
+     * "가장 가까운 SYMBOLIC 조상의 이름"이기 때문이다(ROUTING.md §5). 통행 가능성과 이름 조회를
+     * 분리해, 상징 노드가 경로에 끼어들지 않으면서도 건물명은 해석되게 한다.
+     */
+    private final Map<Long, GraphNode> metadata;
+
     private final Map<Long, List<EdgeRef>> adjacency;
     private final Map<Long, EdgeRef> edgesById;
 
-    private GraphSnapshot(Map<Long, GraphNode> nodes,
+    private GraphSnapshot(Map<Long, GraphNode> traversable,
+                          Map<Long, GraphNode> metadata,
                           Map<Long, List<EdgeRef>> adjacency,
                           Map<Long, EdgeRef> edgesById) {
-        this.nodes = nodes;
+        this.traversable = traversable;
+        this.metadata = metadata;
         this.adjacency = adjacency;
         this.edgesById = edgesById;
     }
 
     public static GraphSnapshot empty() {
-        return new GraphSnapshot(Map.of(), Map.of(), Map.of());
+        return new GraphSnapshot(Map.of(), Map.of(), Map.of(), Map.of());
     }
 
     /**
@@ -47,17 +60,19 @@ public final class GraphSnapshot {
      * </ul>
      */
     public static GraphSnapshot of(Collection<GraphNode> allNodes, Collection<EdgeRef> allEdges) {
-        Map<Long, GraphNode> nodeMap = new HashMap<>();
+        Map<Long, GraphNode> metadata = new HashMap<>();
+        Map<Long, GraphNode> traversable = new HashMap<>();
         for (GraphNode node : allNodes) {
+            metadata.put(node.id(), node);
             if (node.nodeType() != NodeType.SYMBOLIC) {
-                nodeMap.put(node.id(), node);
+                traversable.put(node.id(), node);
             }
         }
 
         Map<Long, List<EdgeRef>> adjacency = new HashMap<>();
         Map<Long, EdgeRef> edgesById = new HashMap<>();
         for (EdgeRef edge : allEdges) {
-            if (!nodeMap.containsKey(edge.fromNodeId()) || !nodeMap.containsKey(edge.toNodeId())) {
+            if (!traversable.containsKey(edge.fromNodeId()) || !traversable.containsKey(edge.toNodeId())) {
                 continue;
             }
             edgesById.put(edge.edgeId(), edge);
@@ -68,7 +83,8 @@ public final class GraphSnapshot {
         }
 
         adjacency.replaceAll((key, edges) -> List.copyOf(edges));
-        return new GraphSnapshot(Map.copyOf(nodeMap), Map.copyOf(adjacency), Map.copyOf(edgesById));
+        return new GraphSnapshot(Map.copyOf(traversable), Map.copyOf(metadata),
+                Map.copyOf(adjacency), Map.copyOf(edgesById));
     }
 
     /** 해당 노드에서 나가는 간선들(진행 방향 반영). 없으면 빈 목록. */
@@ -76,24 +92,45 @@ public final class GraphSnapshot {
         return adjacency.getOrDefault(nodeId, List.of());
     }
 
+    /** 노드 메타데이터. SYMBOLIC도 조회된다(이름 해석용) — 통행 가능 여부는 {@link #contains}로 본다. */
     public GraphNode node(long nodeId) {
-        return nodes.get(nodeId);
+        return metadata.get(nodeId);
     }
 
     public EdgeRef edge(long edgeId) {
         return edgesById.get(edgeId);
     }
 
+    /** <b>통행 가능한가.</b> SYMBOLIC은 메타데이터로는 조회되지만 여기서는 false다. */
     public boolean contains(long nodeId) {
-        return nodes.containsKey(nodeId);
+        return traversable.containsKey(nodeId);
+    }
+
+    /**
+     * 가장 가까운 SYMBOLIC 조상(= 소속 건물). 없으면 null (ROUTING.md §5 {@code context}).
+     *
+     * <p>{@code parent_node_id}를 거슬러 올라간다. 자기 자신이 SYMBOLIC이면 자기 자신이다.
+     */
+    public GraphNode symbolicAncestor(long nodeId) {
+        GraphNode current = metadata.get(nodeId);
+        // 부모 체인에 순환이 생겨도 무한 루프에 빠지지 않도록 방문 노드를 기록한다.
+        Set<Long> visited = new java.util.HashSet<>();
+        while (current != null && visited.add(current.id())) {
+            if (current.nodeType() == NodeType.SYMBOLIC) {
+                return current;
+            }
+            Long parentId = current.parentNodeId();
+            current = parentId == null ? null : metadata.get(parentId);
+        }
+        return null;
     }
 
     public Set<Long> nodeIds() {
-        return nodes.keySet();
+        return traversable.keySet();
     }
 
     public int nodeCount() {
-        return nodes.size();
+        return traversable.size();
     }
 
     public int edgeCount() {

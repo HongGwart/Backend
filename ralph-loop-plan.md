@@ -222,6 +222,40 @@
     ⚠️ V2 §0-2 결정 준수 필수: **FLOOR_CHANGE는 floor 변화가 아니라 edge_type이
     STAIR/ELEVATOR일 때만** 생성한다(실외 0 ↔ 출입구 1 차이로 가짜 전환이 생기므로).
 
+- **Iter 7 — Phase 3 Routing (B) / BearingCalculator + StepExtractor** ✅
+  - `BearingCalculator`(구면 방위각·델타 정규화), `StepType`·`RouteStep`(+context/meta/landmark),
+    `StepExtractor`(이벤트 추출 → 구간 분할 → 부가 필드).
+  - **판단 4건**:
+    1. **step이 경로를 빈틈없이 분할한다.** 각 step의 range는 자기 이벤트 지점 → 다음 이벤트
+       지점이고 인접 step끼리 끝 인덱스를 공유한다. ROUTING.md 검증의 "직선 3노드 → step 2개"가
+       성립하려면 DEPART가 도착 직전까지의 거리를 안아야 하기 때문이다. API.md §2 예시의
+       DEPART `[0,0]`을 그대로 따르면 첫 구간 거리가 어느 step에도 안 들어가 합이 맞지 않는다.
+       → 문서의 **계산 규칙**(§2 "구간 edge 거리 합")을 따르고 예시 표기는 따르지 않았다.
+    2. **FLOOR_CHANGE를 수직 이동 간선으로 한정**(V2 §0-2 결정 이행). 테스트
+       `enteringBuildingDoesNotFabricateFloorChange`가 실외 0 → 출입구 1에서 가짜 층 이동이
+       없음을 고정한다.
+    3. **연속 수직 이동을 하나로 묶었다.** 1→5층 계단이 간선 3개면 "2층까지/3층까지/5층까지"가
+       줄줄이 나온다. 수단이 같을 때만 병합(계단→엘리베이터는 분리).
+    4. **SYMBOLIC을 메타데이터로만 적재.** `context.buildingName`이 "가장 가까운 SYMBOLIC 조상"이라
+       이름은 필요한데 통행은 불가해야 한다 → `GraphSnapshot`에 통행 맵과 메타데이터 맵을 분리.
+       `contains()`는 여전히 false, 인접 리스트에도 여전히 없다.
+  - ⚠️ **내가 만든 버그를 테스트에 박을 뻔했다**: `"%s로"`로 조사를 획일 처리해 **"계단로"**가
+    생성됐는데, 처음엔 그 출력에 맞춰 단언을 썼다. 잘못된 출력을 정답으로 굳히는 것이므로
+    코드를 고쳤다(받침 유무에 따라 "계단으로"/"엘리베이터로" 어구째 선택) + 조사 검증 테스트 추가.
+  - 검증: `./gradlew test` **102 tests BUILD SUCCESSFUL** (신규 36).
+    · `BearingCalculatorTest`: 동서남북 ±1°, 델타 정규화, **북쪽 가로지르기(350°→10°)**,
+      위도 보정(37.55에서 45°가 아니라 ~38°).
+    · `StepExtractorTest`: ROUTING.md 검증 항목 전부 — 직선 2 step / 실외 좌·우회전 /
+      **실내 회전 억제** / **경계 회전 억제(ENTER만)** / 엘리베이터 FLOOR_CHANGE /
+      완만한 곡선 흡수 / ENTER·EXIT 각 1개 / **옥외 계단 오분류 방지** /
+      `polyline[i].indoor` 규칙 + 마지막 점 복사 / context·road·landmark / 거리 합 일치.
+    · `SeedStepExtractionTest`: **시드 실좌표가 설계 의도대로 회전을 만드는지** 확인 —
+      103→201에서 `DEPART, EXIT_BUILDING, TURN_RIGHT(305), ENTER_BUILDING, ARRIVE`,
+      곡선 구간 회전 0개, step 거리 합 = 177m.
+  - **다음 반복 시작점**: Phase 3 Routing (C) — `RouteService`가 `routes[]` 반환(ROUTING.md §6).
+    summary(bound·features·floorChanges), from/to(usedNodeId·entranceName·multiEntrance),
+    polyline 조립. **모드별 후보를 병합하지 말 것**(동일 경로도 별도 원소).
+
 ## 참조 문서
 - 인덱스: `.claude/PLAN.md` · 청사진: `.claude/ARCHITECTURE.md`
 - 영역별: INFRASTRUCTURE / DATA_MODEL / ROUTING / SEARCH / API `.md`

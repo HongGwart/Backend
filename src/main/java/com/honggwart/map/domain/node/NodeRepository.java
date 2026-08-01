@@ -19,6 +19,9 @@ public interface NodeRepository extends JpaRepository<Node, Long> {
     /** 색인 대상. SEARCH.md §2에 따라 전체 재색인도 이 조건을 반드시 건다. */
     List<Node> findAllBySearchableTrue();
 
+    /** 상징 노드 목록. 그래프 적재 시 이름 해석용 메타데이터로만 쓴다(통행 대상 아님). */
+    List<Node> findAllByNodeType(NodeType nodeType);
+
     /** 그래프 적재용 — SYMBOLIC은 제외한다(ROUTING.md §3의 0비용 관통 방지). */
     @Query("select n from Node n where n.nodeType <> com.honggwart.map.domain.node.NodeType.SYMBOLIC")
     List<Node> findAllTraversable();
