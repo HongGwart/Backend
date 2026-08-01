@@ -69,7 +69,7 @@
 
 ## Phase 4 — API  (참조: API.md)
 - [x] 컨트롤러·HTTP DTO: `GET /api/search/autocomplete`, `GET /api/nodes/{id}`, `GET /api/route`.
-- [ ] `/api/admin/**` 쓰기 엔드포인트(보안 적용은 보류 항목이나 라우트는 마련).
+- [x] `/api/admin/**` 쓰기 엔드포인트(보안 적용은 보류 항목이나 라우트는 마련).
 - **검증**: 통합 테스트(수동 검증 curl 포함) → Definition of Done 전 항목 재확인.
 
 ## Progress Log (루프가 매 반복 갱신 — 다음 반복의 시작점)
@@ -399,6 +399,51 @@
   - **다음 반복 시작점**: Phase 4 (B) — `/api/admin/**` 라우트.
     `NodeCommandService`가 이미 쓰기·이벤트 발행을 담당하므로 컨트롤러는 얇다.
     **이 항목이 남아 있어 아직 완료 선언하지 않는다.**
+
+- **Iter 13 — Phase 4 API (B) / `/api/admin/**` — 계획 전 항목 완료** ✅
+  - `AdminController`(Node·NodeAlias·Edge·Facility CRUD + graph/reload + index/reindex),
+    `AdminRequests`(Bean Validation), `NodeCommandService`에 생성·수정 오버로드 추가.
+  - **판단 3건**:
+    1. **컨트롤러를 얇게 유지**하고 쓰기·이벤트 발행은 전부 `NodeCommandService`에 맡겼다.
+       리포지토리를 직접 부르면 색인·그래프가 갱신되지 않아 DB와 조용히 어긋난다.
+    2. **PUT은 전체 교체 의미**로 명시했다. 부분 수정을 흉내 내면 "보내지 않은 값이 남아 있는지"가
+       호출자마다 다르게 해석된다.
+    3. **출입구 전용 엔드포인트를 만들지 않았다**(API.md §3 그대로) —
+       `nodeType=ENTRANCE` + `parentNodeId`인 일반 노드 생성이 곧 출입구다.
+       테스트가 생성 직후 부모의 `entrances`에 4번째로 나타나는지로 이를 확인한다.
+  - ⚠️ **빨간불 2건**:
+    1. 테스트 헬퍼 `post(String, Object)`가 정적 임포트한 `MockMvcRequestBuilders.post`를
+       가려 컴파일 실패 → `createAndGetId`로 개명.
+    2. **`ObjectMapper` 빈이 없다** — Spring Boot 4는 **Jackson 3**을 쓰며 패키지가
+       `tools.jackson.databind`로 바뀌었다(`com.fasterxml.jackson.databind` 아님).
+       Iter 2·5와 같은 계열의 함정. 애너테이션은 여전히 `com.fasterxml.jackson.annotation`이라
+       `@JsonInclude`는 그대로 동작한다(ApiContractTest가 실증).
+  - 검증: `./gradlew clean test` **196 tests BUILD SUCCESSFUL** (신규 12).
+    · `AdminApiTest`: 201+Location, ENTRANCE 자식이 부모 entrances에 반영, 노드 수정 반영,
+      Facility CRUD, 별칭 추가·삭제가 검색에 반영, 필수 필드 누락 400, 미존재 부모 404,
+      **간선 추가 후 수동 reload 없이 라우팅 가능**(GraphChangedEvent), reload/reindex 응답,
+      **삭제가 검색·상세에 함께 전파**.
+    · 테스트가 시드를 건드리므로 **명시적 정리**(롤백은 ES·그래프를 되돌리지 못한다).
+
+## 최종 상태 — Definition of Done 전 항목 초록불 (Iter 13, 볼륨 초기화 후 실측)
+1. ✅ `docker-compose up -d` → `./gradlew bootRun` → `Started MapApplication` (에러 없음)
+2. ✅ `./gradlew clean test` → **196 tests, 0 failures** (Testcontainers 포함)
+3. ✅ `GET /api/search/autocomplete?q=공학` → 4건(공학관·501호·401호·101호)
+4. ✅ `GET /api/route?fromNodeId=1&toNodeId=3` → `routes[]` 3개
+   (SHORTEST 94m/후문 · INDOOR_PREFERRED 184m/정문 · STAIR_AVOIDANCE 94m/후문 —
+    모드별로 사용 입구가 갈리는 것까지 실제 응답에서 확인)
+5. ✅ `GET /api/nodes/1` → 공학관 상세, entrances 3개
+6. ✅ `flyway_schema_history` → V1·V2 모두 `success=t`
+
+### 인계 사항 (사용자 확인 필요)
+- ⚠️ **`.claude/INFRASTRUCTURE.md`·`SEARCH.md`의 "Elasticsearch 8.13.0" 표기를 9.2.8로 정정 필요.**
+  Spring Boot 4.0.6은 elasticsearch-java 9.2.8을 강제하고 9.x 클라이언트는 8.x 서버와 통신할 수
+  없다(모든 요청이 `media_type_header_exception`). 문서 두 곳이 서로 모순이라 서버를 올렸다.
+  참조 전용 규칙에 따라 `.claude/*`는 수정하지 않았다. (Iter 3)
+- ℹ️ `q=공학`은 퍼센트 인코딩 필요. 미인코딩 비ASCII는 **Tomcat이** 400으로 거절하며 앱에
+  도달하지 않는다(RFC 3986 정상 동작, 브라우저는 자동 인코딩). curl은 `--data-urlencode` 사용.
+- ⚠️ `/api/admin/**`는 **인증 없음** — 1차 프로토타입 한정(API.md §3 명시). 운영 전 필수.
+- 미구현(계획상 범위 밖): SPEC_ALIGNMENT.md §4 미결 항목 전부, 토큰별 가중치(§3 "호실 단독 ↓").
 
 ## 참조 문서
 - 인덱스: `.claude/PLAN.md` · 청사진: `.claude/ARCHITECTURE.md`
