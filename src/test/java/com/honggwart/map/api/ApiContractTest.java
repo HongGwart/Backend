@@ -12,7 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 
-import com.honggwart.map.config.ElasticsearchConfig;
+import com.honggwart.map.global.config.ElasticsearchConfig;
 import com.honggwart.map.search.indexer.NodeIndexer;
 import com.honggwart.map.support.IntegrationTestSupport;
 

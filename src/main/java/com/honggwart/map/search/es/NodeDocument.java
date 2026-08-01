@@ -26,7 +26,7 @@ import lombok.Setter;
  * <p>settings·mappings는 {@code es/nodes-*.json}에 두고 애너테이션으로 참조한다. SEARCH.md §2의
  * JSON을 그대로 옮긴 것이며, 문서와 코드에 같은 설정을 두 번 적지 않기 위함이다.
  *
- * <p>{@code createIndex = false}: 자동 생성에 맡기지 않고 {@link com.honggwart.map.config.ElasticsearchConfig}가
+ * <p>{@code createIndex = false}: 자동 생성에 맡기지 않고 {@link com.honggwart.map.global.config.ElasticsearchConfig}가
  * 기동 시 명시적으로 만든다. 리포지토리 초기화 타이밍에 의존하면 인덱스가 언제 생기는지가
  * 불명확해지고, 생성 실패가 조용히 넘어갈 수 있다.
  */
