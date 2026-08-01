@@ -284,6 +284,32 @@
     순수 단위). 그다음 `NodeDocument`·`ElasticsearchConfig`(§2 settings)·`ESSearchService`(§5)·
     `NodeIndexer`(§4 AFTER_COMMIT).
 
+- **Iter 9 — Phase 3 Search (A) / TokenGenerator** ✅
+  - `TokenGenerator.generate(node, aliases, parentNode, parentAliases)` — SEARCH.md §3 분기 규칙
+    (SYMBOLIC=자기 별칭만 / room_number 보유=건물별칭×호실 전개 / 그 외=고유명+자기 별칭).
+  - **판단 3건**:
+    1. **공백 유무 두 변형을 모두 생성**('T 501'·'T501'). §2의 `squeeze_space`는 다중 공백을
+       줄일 뿐 제거하지 않으므로 두 표기의 등가는 분석기가 아니라 토큰 펼침의 책임이다.
+    2. **대소문자를 낮추지 않는다.** §2의 `lowercase` 필터가 색인·질의 양쪽에 동일하게 걸리므로
+       여기서 낮추면 원본 표기만 잃는다. 테스트로 `T501` 유지 / `t501` 미생성을 고정.
+    3. **부모의 정규명도 건물 표기에 포함**. 별칭 테이블에 정규명이 없는 건물이 있으면
+       '공학관 501호'라는 가장 기본 표기가 통째로 빠진다.
+  - **검색 제외를 3중으로 막았다**: 리포지토리 조건(§2) + 색인 경로(§4·§6, 다음 반복) 외에
+    `generate()`가 `searchable=false`면 빈 목록을 반환한다. 곡선용 WAYPOINT가 자동완성에
+    새어 나오면 증상만 보고 원인을 찾기 어렵기 때문.
+  - ⚠️ 한계 기록: §3은 "호실 단독(가중치 ↓)"을 요구하나 1차 도큐먼트는 노드 단위 `weight`
+    하나뿐이라 **토큰별 가중치를 표현하지 못한다.** 같은 목록에 넣고 주석으로 남겼다.
+  - 검증: `./gradlew test` **143 tests BUILD SUCCESSFUL** (신규 18). 빨간불 없음.
+    · `TokenGeneratorTest`: §3 표의 전 패턴, SYMBOLIC 호실 토큰 없음, **searchable=false 제외**,
+      편의시설 분기, 부모 없는 강의실, 중복 없음, 공백 정리, 대소문자 보존.
+    · `SeedTokenGenerationTest`: **시드 실데이터로 SEARCH.md §2 예시 토큰 재현** —
+      `공학관 501호`·`T동 501호`·`T501`·`전자공학과 사무실` 전부 생성.
+      DoD의 `q=공학`이 닿도록 `공학 501호`·`공학501`도 확인.
+      시드의 **모든** searchable 노드가 토큰≥1, **모든** 비searchable 노드가 토큰 0.
+  - **다음 반복 시작점**: Search (B) — `NodeDocument`·`ElasticsearchConfig`(§2 settings/mappings를
+    코드로) + `ESSearchService.autocomplete`(§5). Iter 1·3에서 curl로 검증한 그 settings를
+    그대로 코드에 옮기면 된다.
+
 ## 참조 문서
 - 인덱스: `.claude/PLAN.md` · 청사진: `.claude/ARCHITECTURE.md`
 - 영역별: INFRASTRUCTURE / DATA_MODEL / ROUTING / SEARCH / API `.md`
