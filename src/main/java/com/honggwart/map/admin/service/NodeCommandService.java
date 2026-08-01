@@ -7,7 +7,8 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.honggwart.map.common.exception.NodeNotFoundException;
+import com.honggwart.map.global.exception.CustomException;
+import com.honggwart.map.global.exception.ErrorCode;
 import com.honggwart.map.domain.facility.Facility;
 import com.honggwart.map.domain.facility.FacilityRepository;
 import com.honggwart.map.domain.graph.Edge;
@@ -80,7 +81,8 @@ public class NodeCommandService {
                          Long parentNodeId, NodeType nodeType, boolean searchable,
                          String roomNumber, Map<String, Object> properties) {
         Node parent = parentNodeId == null ? null : nodeRepository.findById(parentNodeId)
-                .orElseThrow(() -> new NodeNotFoundException(parentNodeId));
+                .orElseThrow(() -> new CustomException(
+                        ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + parentNodeId));
 
         Node node = Node.builder()
                 .id(id)
@@ -98,7 +100,8 @@ public class NodeCommandService {
     @Transactional
     public void deleteNode(long nodeId) {
         Node node = nodeRepository.findById(nodeId)
-                .orElseThrow(() -> new NodeNotFoundException(nodeId));
+                .orElseThrow(() -> new CustomException(
+                        ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + nodeId));
         nodeRepository.delete(node);
         eventPublisher.publishEvent(new NodeDeletedEvent(nodeId));
         eventPublisher.publishEvent(new GraphChangedEvent());
@@ -109,7 +112,8 @@ public class NodeCommandService {
     @Transactional
     public NodeAlias addAlias(long nodeId, String alias) {
         Node node = nodeRepository.findById(nodeId)
-                .orElseThrow(() -> new NodeNotFoundException(nodeId));
+                .orElseThrow(() -> new CustomException(
+                        ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + nodeId));
         NodeAlias saved = nodeAliasRepository.save(
                 NodeAlias.builder().node(node).alias(alias).build());
         // 별칭이 바뀌면 토큰이 달라지므로 색인만 갱신하면 된다.
@@ -130,7 +134,8 @@ public class NodeCommandService {
     public Facility saveFacility(Long id, long nodeId, String category, boolean onCampus,
                                  Map<String, Object> properties) {
         Node node = nodeRepository.findById(nodeId)
-                .orElseThrow(() -> new NodeNotFoundException(nodeId));
+                .orElseThrow(() -> new CustomException(
+                        ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + nodeId));
 
         return saveFacility(Facility.builder()
                 .id(id)
@@ -166,9 +171,11 @@ public class NodeCommandService {
                          EdgeType edgeType, boolean indoor, boolean bidirectional,
                          Map<String, Object> properties) {
         Node fromNode = nodeRepository.findById(fromNodeId)
-                .orElseThrow(() -> new NodeNotFoundException(fromNodeId));
+                .orElseThrow(() -> new CustomException(
+                        ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + fromNodeId));
         Node toNode = nodeRepository.findById(toNodeId)
-                .orElseThrow(() -> new NodeNotFoundException(toNodeId));
+                .orElseThrow(() -> new CustomException(
+                        ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + toNodeId));
 
         return saveEdge(Edge.builder()
                 .id(id)

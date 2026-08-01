@@ -12,7 +12,8 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import com.honggwart.map.common.exception.NodeNotFoundException;
+import com.honggwart.map.global.exception.CustomException;
+import com.honggwart.map.global.exception.ErrorCode;
 import com.honggwart.map.routing.instruction.RouteStep;
 import com.honggwart.map.routing.instruction.StepType;
 import com.honggwart.map.support.IntegrationTestSupport;
@@ -208,10 +209,12 @@ class RouteServiceTest extends IntegrationTestSupport {
         }
 
         @Test
-        @DisplayName("미존재 nodeId는 NodeNotFoundException")
+        @DisplayName("미존재 nodeId는 NODE_NOT_FOUND")
         void missingNodeThrows() {
             assertThatThrownBy(() -> routeService.route(999_999L, 공학관_501호, Set.of()))
-                    .isInstanceOf(NodeNotFoundException.class);
+                    .isInstanceOf(CustomException.class)
+                    .extracting(exception -> ((CustomException) exception).getErrorCode())
+                    .isEqualTo(ErrorCode.NODE_NOT_FOUND);
         }
     }
 
