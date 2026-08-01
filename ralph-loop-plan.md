@@ -40,9 +40,8 @@
       위 커스텀 ES 이미지 서비스 추가(INFRASTRUCTURE.md §2 형태, 이미지만 커스텀으로 교체).
 - [x] **Testcontainers ES 이미지**를 같은 커스텀 이미지로 지정.
       → `TestcontainersConfiguration`이 `docker/elasticsearch/Dockerfile`을 직접 빌드해 사용.
-- [ ] **`V2__seed.sql` 작성**: DATA_MODEL.md §4 시드 기준. 검색/라우팅 통합테스트가 전제하는
-      최소 노드·간선·별칭·시설 데이터. **좌표 불일치 해소** — 더미(37.00…) / 실제 홍대(37.55…)
-      중 하나로 통일(권장: API.md 예시와 맞춰 실제 홍대 좌표).
+- [x] **`V2__seed.sql` 작성**: DATA_MODEL.md §4 시드 기준. 검색/라우팅 통합테스트가 전제하는
+      최소 노드·간선·별칭·시설 데이터. **좌표 불일치 해소** — 실제 홍대 좌표(37.55…)로 통일.
 
 ## Phase 1 — Infrastructure  (참조: INFRASTRUCTURE.md)
 - [x] build.gradle 의존성(JPA·data-elasticsearch·validation·postgresql·flyway·Testcontainers).
@@ -133,6 +132,33 @@
     prefix `공학`/`T`/`t50` 모두 히트 → **검색 설계는 버전 변경의 영향을 받지 않음**.
   - **다음 반복 시작점**: Phase 0 마지막 — `V2__seed.sql` 작성(DATA_MODEL.md §4).
     좌표는 계획대로 실제 홍대 좌표(37.55…)로 통일한다(API.md 예시와 일치).
+
+- **Iter 4 — Phase 0 / `V2__seed.sql` (Phase 0 완료)** ✅
+  - 노드 40 / 간선 45 / 별칭 10 / 시설 3, 건물 3(공학관·본관·학생회관), 출입구 7, 강의실 5.
+  - 좌표는 실제 홍대(37.55…, 126.92…)로 통일 — API.md §2 응답 예시와 같은 체계.
+  - **시드를 "행 채우기"가 아니라 검증 재료로 설계했다.** 가중치를 조정해 모드별 분기가
+    실제로 발생하도록 만들었고, 그 주장을 독립 Dijkstra로 전부 확인했다(아래).
+  - ⚠️ **층(floor) 모델링 결정 — Phase 3이 반드시 지켜야 함**:
+    실외=0, 건물 1층 실내=1, **지상 ENTRANCE=1**로 둬서 DOOR 간선 양끝 floor를 일치시켰다
+    (문만 지났는데 층이 바뀌는 가짜 전환 방지). 그래도 실외(0)↔출입구(1) 차이는 남으므로
+    **`FLOOR_CHANGE`는 floor 변화만으로 만들면 안 되고 edge_type이 STAIR/ELEVATOR일 때로
+    한정해야 한다.** ROUTING.md §5가 transport를 edge_type에서 도출하라고 하므로 이는
+    문서와 어긋나는 게 아니라 문서가 이미 함의하는 바다. V2 파일 §0-2에 근거를 남겼다.
+  - 검증 ①: `SeedDataTest`가 DATA_MODEL.md 검증 SQL을 테스트로 고정 —
+    규모 카운트, **SYMBOLIC 무간선 불변식(0행)**, 공학관 ENTRANCE 3개·대표입구 1개,
+    display_name 파생 규칙, 보행 노드 무명(無名), 교외 상점 degree=0, 시퀀스 setval.
+  - 검증 ②: `flyway_schema_history`에 **V1·V2 모두 success=t** → DoD 6번 충족.
+  - 검증 ③ **독립 Dijkstra로 설계 의도 실증**(WeightPolicy 표를 그대로 적용):
+    · 103→101: SHORTEST/INDOOR=계단(61.2) vs **STAIR_AVOIDANCE=엘리베이터(58.0)** ✓
+      동시에 SHORTEST와 INDOOR가 **완전히 같은 경로** → API.md "중복 병합 안 함" 검증 재료 ✓
+    · 103→201: SHORTEST=실외(177, 실외간선 4) vs **INDOOR_PREFERRED=실내 연결통로(185, 실외 0)** ✓
+    · 공학관→학생회관: SHORTEST는 **후문(12)**, INDOOR_PREFERRED는 **정문(11)** 선택
+      → **모드별로 usedSource가 갈리는 케이스 확보**(ROUTING.md §6 설계 메모 / MultiEntranceTest) ✓
+    · 공학관→본관: 전 모드가 3층 연결통로(13→23) 사용 → SYMBOLIC 양끝 입구 산출 검증 재료 ✓
+    · 공학관→홍대돈까스(교외): **전 모드 NO ROUTE** → API.md §4 404 규칙 검증 재료 ✓
+  - **다음 반복 시작점**: Phase 2 — Node/NodeAlias/Edge/Facility 엔티티·JPA 매핑.
+    `ddl-auto: validate`가 V1 스키마와 엔티티를 대조하므로, 매핑이 틀리면 기동이 실패한다
+    (= 이번엔 빨간불이 조용히 숨지 않는다).
 
 ## 참조 문서
 - 인덱스: `.claude/PLAN.md` · 청사진: `.claude/ARCHITECTURE.md`
