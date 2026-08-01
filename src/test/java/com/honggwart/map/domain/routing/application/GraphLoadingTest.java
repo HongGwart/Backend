@@ -15,7 +15,7 @@ import com.honggwart.map.domain.graph.domain.EdgeType;
 import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.domain.routing.domain.algorithm.Dijkstra;
 import com.honggwart.map.domain.routing.domain.RoutingMode;
-import com.honggwart.map.support.IntegrationTestSupport;
+import com.honggwart.map.helper.IntegrationTest;
 import com.honggwart.map.domain.routing.domain.graph.EdgeRef;
 import com.honggwart.map.domain.routing.domain.graph.GraphSnapshot;
 import com.honggwart.map.domain.routing.domain.instruction.StepExtractor;
@@ -26,7 +26,7 @@ import com.honggwart.map.domain.routing.domain.instruction.StepExtractor;
  * <p>여기서 확인하는 불변식이 깨지면 증상이 "경로가 좀 이상하다" 수준으로만 나타나
  * 원인 추적이 매우 어렵다. 그래서 경로 결과가 아니라 <b>그래프 구조 자체</b>를 직접 검사한다.
  */
-class GraphLoadingTest extends IntegrationTestSupport {
+class GraphLoadingTest extends IntegrationTest {
 
     private static final long 공학관 = 1L;
     private static final long 정문 = 11L;

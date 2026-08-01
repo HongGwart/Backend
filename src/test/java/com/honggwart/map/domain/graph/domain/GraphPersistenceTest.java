@@ -12,14 +12,14 @@ import com.honggwart.map.domain.node.domain.Node;
 import com.honggwart.map.domain.node.dao.NodeRepository;
 import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.domain.graph.dao.EdgeRepository;
-import com.honggwart.map.support.DataJpaTestSupport;
+import com.honggwart.map.helper.RepositoryTest;
 
 import jakarta.persistence.EntityManager;
 
 /**
  * Edge 매핑 및 층 간 이동 모델링 검증 (DATA_MODEL.md §3.1 · "검증 &gt; 단위 테스트").
  */
-class GraphPersistenceTest extends DataJpaTestSupport {
+class GraphPersistenceTest extends RepositoryTest {
 
     @Autowired
     private EdgeRepository edgeRepository;

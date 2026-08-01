@@ -13,14 +13,14 @@ import org.springframework.dao.DataIntegrityViolationException;
 
 import com.honggwart.map.domain.node.dao.NodeAliasRepository;
 import com.honggwart.map.domain.node.dao.NodeRepository;
-import com.honggwart.map.support.DataJpaTestSupport;
+import com.honggwart.map.helper.RepositoryTest;
 
 import jakarta.persistence.EntityManager;
 
 /**
  * Node/NodeAlias 매핑 검증 (DATA_MODEL.md "검증 &gt; 단위 테스트").
  */
-class NodePersistenceTest extends DataJpaTestSupport {
+class NodePersistenceTest extends RepositoryTest {
 
     @Autowired
     private NodeRepository nodeRepository;

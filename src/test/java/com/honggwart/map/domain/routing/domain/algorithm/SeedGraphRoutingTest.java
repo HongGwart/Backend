@@ -14,7 +14,7 @@ import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.domain.routing.application.GraphRegistry;
 import com.honggwart.map.domain.routing.domain.graph.GraphSnapshot;
 import com.honggwart.map.domain.routing.domain.RoutingMode;
-import com.honggwart.map.support.IntegrationTestSupport;
+import com.honggwart.map.helper.IntegrationTest;
 
 /**
  * 시드 그래프에서 모드별 경로가 <b>독립적으로 계산한 기댓값</b>과 일치하는지 검증한다.
@@ -24,7 +24,7 @@ import com.honggwart.map.support.IntegrationTestSupport;
  * 따라서 이 테스트는 구현을 그대로 되읊는 것이 아니라 <b>독립적인 오라클과의 대조</b>다 —
  * 구현이 틀리면 여기서 갈린다.
  */
-class SeedGraphRoutingTest extends IntegrationTestSupport {
+class SeedGraphRoutingTest extends IntegrationTest {
 
     private static final long 공학관 = 1L;
     private static final long 본관 = 2L;

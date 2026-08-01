@@ -2,7 +2,7 @@ package com.honggwart.map;
 
 import org.junit.jupiter.api.Test;
 
-import com.honggwart.map.support.IntegrationTestSupport;
+import com.honggwart.map.helper.IntegrationTest;
 
 /**
  * 컨텍스트 기동 스모크 테스트.
@@ -10,7 +10,7 @@ import com.honggwart.map.support.IntegrationTestSupport;
  * <p>Testcontainers 베이스를 상속한다 — 로컬 docker-compose가 떠 있어야만 통과하던
  * 외부 상태 의존을 없애기 위함이다.
  */
-class MapApplicationTests extends IntegrationTestSupport {
+class MapApplicationTests extends IntegrationTest {
 
 	@Test
 	void contextLoads() {

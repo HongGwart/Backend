@@ -14,7 +14,7 @@ import com.honggwart.map.domain.routing.domain.algorithm.Dijkstra;
 import com.honggwart.map.domain.routing.application.GraphRegistry;
 import com.honggwart.map.domain.routing.domain.graph.GraphSnapshot;
 import com.honggwart.map.domain.routing.domain.RoutingMode;
-import com.honggwart.map.support.IntegrationTestSupport;
+import com.honggwart.map.helper.IntegrationTest;
 
 /**
  * 실제 시드 경로에서 step이 기대대로 나오는지 검증한다.
@@ -24,7 +24,7 @@ import com.honggwart.map.support.IntegrationTestSupport;
  * 307→309→305는 완만한 곡선이라 회전 없음"을 의도했는데, 그 의도가 좌표에 제대로 반영됐는지는
  * 실제로 돌려봐야만 알 수 있다.
  */
-class SeedStepExtractionTest extends IntegrationTestSupport {
+class SeedStepExtractionTest extends IntegrationTest {
 
     private static final long 공학관_101호 = 103L;
     private static final long 학생회관_카페 = 201L;

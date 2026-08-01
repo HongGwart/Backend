@@ -19,7 +19,7 @@ import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.domain.routing.application.GraphRegistry;
 import com.honggwart.map.domain.search.dto.response.NodeSuggestionResponse;
 import com.honggwart.map.domain.search.application.SearchService;
-import com.honggwart.map.support.IntegrationTestSupport;
+import com.honggwart.map.helper.IntegrationTest;
 
 /**
  * 트랜잭션 경계와 색인의 관계 검증 (SEARCH.md "검증 &gt; IndexerTransactionTest").
@@ -27,7 +27,7 @@ import com.honggwart.map.support.IntegrationTestSupport;
  * <p>핵심은 <b>롤백된 변경이 ES에 남지 않는 것</b>이다. ES는 트랜잭션을 따라 되돌아가지 않으므로,
  * 커밋 전에 색인하면 실제로는 없는 노드가 검색 결과에 계속 나타난다.
  */
-class IndexerTransactionTest extends IntegrationTestSupport {
+class IndexerTransactionTest extends IntegrationTest {
 
     private static final String 고유_검색어 = "임시색인검증노드";
 

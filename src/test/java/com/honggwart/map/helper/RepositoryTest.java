@@ -1,10 +1,11 @@
-package com.honggwart.map.support;
+package com.honggwart.map.helper;
 
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 
+import com.honggwart.map.config.PostgresContainerConfig;
 import com.honggwart.map.global.config.JpaConfig;
 
 /**
@@ -14,7 +15,7 @@ import com.honggwart.map.global.config.JpaConfig;
  * DB로 갈아끼우는데, 그러면 Flyway 마이그레이션도 JSONB·{@code WITH RECURSIVE} 같은 PostgreSQL
  * 고유 기능도 검증되지 않는다. 실제 PostgreSQL 컨테이너를 그대로 쓴다.
  *
- * <p>ES는 띄우지 않는다({@link PostgresContainerConfiguration}만 import) — JPA 슬라이스에는
+ * <p>ES는 띄우지 않는다({@link PostgresContainerConfig}만 import) — JPA 슬라이스에는
  * 불필요하고, 띄우면 슬라이스 테스트의 이점이 사라진다.
  *
  * <p>{@link JpaConfig}를 명시적으로 import하는 이유: {@code @DataJpaTest}는 main의
@@ -29,6 +30,6 @@ import com.honggwart.map.global.config.JpaConfig;
 @DataJpaTest
 @ActiveProfiles("test")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({PostgresContainerConfiguration.class, JpaConfig.class})
-public abstract class DataJpaTestSupport {
+@Import({PostgresContainerConfig.class, JpaConfig.class})
+public abstract class RepositoryTest {
 }

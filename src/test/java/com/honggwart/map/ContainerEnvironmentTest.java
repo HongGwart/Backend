@@ -1,4 +1,4 @@
-package com.honggwart.map.support;
+package com.honggwart.map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import com.honggwart.map.helper.IntegrationTest;
+
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 
 /**
@@ -20,7 +22,7 @@ import co.elastic.clients.elasticsearch.ElasticsearchClient;
  * 인덱스 생성이 실패하고 그 원인이 "분석기 이름을 못 찾는다"는 불친절한 오류로 나타난다.
  * 여기서 먼저 걸러 원인 파악 비용을 없앤다.
  */
-class ContainerEnvironmentTest extends IntegrationTestSupport {
+class ContainerEnvironmentTest extends IntegrationTest {
 
     @Autowired
     private ElasticsearchClient elasticsearchClient;

@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-import com.honggwart.map.support.IntegrationTestSupport;
+import com.honggwart.map.helper.IntegrationTest;
 
 /**
  * V2 시드 데이터 검증 — DATA_MODEL.md "검증 &gt; 통합 검증"의 SQL을 그대로 테스트로 옮긴 것.
@@ -18,7 +18,7 @@ import com.honggwart.map.support.IntegrationTestSupport;
  * <p>수동 psql 확인으로 끝내지 않고 테스트로 고정하는 이유: 시드는 이후 모든 검색·라우팅
  * 통합 테스트의 전제라서, 조용히 깨지면 엉뚱한 곳에서 실패가 터진다. 여기서 먼저 깨지게 한다.
  */
-class SeedDataTest extends IntegrationTestSupport {
+class SeedDataTest extends IntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;

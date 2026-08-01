@@ -15,7 +15,7 @@ import com.honggwart.map.domain.graph.domain.EdgeType;
 import com.honggwart.map.domain.node.domain.Node;
 import com.honggwart.map.domain.node.dao.NodeRepository;
 import com.honggwart.map.domain.node.domain.NodeType;
-import com.honggwart.map.support.IntegrationTestSupport;
+import com.honggwart.map.helper.IntegrationTest;
 import com.honggwart.map.domain.routing.domain.RouteResult;
 import com.honggwart.map.domain.routing.domain.RoutingMode;
 
@@ -29,7 +29,7 @@ import com.honggwart.map.domain.routing.domain.RoutingMode;
  * 되돌아가지만 {@link GraphRegistry}가 들고 있는 스냅샷에는 임시 노드가 그대로 남아, 같은 컨텍스트를
  * 공유하는 다른 테스트가 유령 노드를 보게 된다. 인메모리 캐시는 트랜잭션을 따라 되돌아가지 않는다.
  */
-class EntranceFallbackTest extends IntegrationTestSupport {
+class EntranceFallbackTest extends IntegrationTest {
 
     private static final long 학생회관_카페 = 201L;
     /** 시드의 실외 보행 노드 — 임시 건물을 그래프에 이어 붙일 지점. */

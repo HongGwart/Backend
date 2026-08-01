@@ -1,4 +1,4 @@
-package com.honggwart.map.support;
+package com.honggwart.map.config;
 
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -14,7 +14,7 @@ import org.testcontainers.utility.DockerImageName;
  * 존재 이유가 "필요한 것만 띄워 빠르게 검증한다"이므로 그 이점을 스스로 없애는 셈이 된다.
  */
 @TestConfiguration(proxyBeanMethods = false)
-public class PostgresContainerConfiguration {
+public class PostgresContainerConfig {
 
     @Bean
     @ServiceConnection

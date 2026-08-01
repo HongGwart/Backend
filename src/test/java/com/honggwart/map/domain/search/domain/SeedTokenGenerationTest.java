@@ -11,7 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import com.honggwart.map.domain.node.domain.Node;
 import com.honggwart.map.domain.node.dao.NodeAliasRepository;
 import com.honggwart.map.domain.node.dao.NodeRepository;
-import com.honggwart.map.support.IntegrationTestSupport;
+import com.honggwart.map.helper.IntegrationTest;
 
 /**
  * 실제 시드 데이터로 토큰이 SEARCH.md 예시대로 나오는지 확인한다.
@@ -19,7 +19,7 @@ import com.honggwart.map.support.IntegrationTestSupport;
  * <p>단위 테스트는 손으로 만든 노드를 쓰므로, 시드의 별칭이 실제로 문서가 드는 예시
  * ('공학관 501호' ≡ 'T동 501호' ≡ 'T501')를 만들어내는지는 별도로 확인해야 한다.
  */
-class SeedTokenGenerationTest extends IntegrationTestSupport {
+class SeedTokenGenerationTest extends IntegrationTest {
 
     private static final long 공학관 = 1L;
     private static final long 공학관_501호 = 101L;

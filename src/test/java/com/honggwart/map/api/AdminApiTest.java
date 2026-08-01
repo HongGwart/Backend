@@ -24,7 +24,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.honggwart.map.global.config.ElasticsearchConfig;
 import com.honggwart.map.domain.routing.application.GraphRegistry;
 import com.honggwart.map.domain.search.application.NodeIndexer;
-import com.honggwart.map.support.IntegrationTestSupport;
+import com.honggwart.map.helper.IntegrationTest;
 
 import tools.jackson.databind.ObjectMapper;
 
@@ -35,7 +35,7 @@ import tools.jackson.databind.ObjectMapper;
  * ES 색인과 인메모리 그래프에는 잔재가 남아 다른 테스트를 오염시킨다.
  */
 @AutoConfigureMockMvc
-class AdminApiTest extends IntegrationTestSupport {
+class AdminApiTest extends IntegrationTest {
 
     private static final long 공학관 = 1L;
     private static final long 학생회관_카페 = 201L;
