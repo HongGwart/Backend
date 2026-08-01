@@ -1,5 +1,8 @@
 package com.honggwart.map.admin.service;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -9,10 +12,12 @@ import com.honggwart.map.domain.facility.Facility;
 import com.honggwart.map.domain.facility.FacilityRepository;
 import com.honggwart.map.domain.graph.Edge;
 import com.honggwart.map.domain.graph.EdgeRepository;
+import com.honggwart.map.domain.graph.EdgeType;
 import com.honggwart.map.domain.node.Node;
 import com.honggwart.map.domain.node.NodeAlias;
 import com.honggwart.map.domain.node.NodeAliasRepository;
 import com.honggwart.map.domain.node.NodeRepository;
+import com.honggwart.map.domain.node.NodeType;
 import com.honggwart.map.routing.graph.GraphChangedEvent;
 import com.honggwart.map.search.indexer.NodeDeletedEvent;
 import com.honggwart.map.search.indexer.NodePersistedEvent;
@@ -63,6 +68,33 @@ public class NodeCommandService {
         return saved;
     }
 
+    /**
+     * 노드 생성·수정. {@code id}가 null이면 생성이다.
+     *
+     * <p><b>수정은 전체 교체(PUT 의미)</b>다 — 요청에 없는 필드는 비워진다. 부분 수정이 필요하면
+     * 별도 엔드포인트를 두어야 하며, 지금 형태로 부분 수정을 흉내 내면 "보낸 적 없는 값이
+     * 남아 있는지"가 호출자마다 다르게 해석된다.
+     */
+    @Transactional
+    public Node saveNode(Long id, String name, double lat, double lng, int floor,
+                         Long parentNodeId, NodeType nodeType, boolean searchable,
+                         String roomNumber, Map<String, Object> properties) {
+        Node parent = parentNodeId == null ? null : nodeRepository.findById(parentNodeId)
+                .orElseThrow(() -> new NodeNotFoundException(parentNodeId));
+
+        Node node = Node.builder()
+                .id(id)
+                .name(name)
+                .lat(lat).lng(lng).floor(floor)
+                .parentNode(parent)
+                .nodeType(nodeType)
+                .searchable(searchable)
+                .roomNumber(roomNumber)
+                .properties(properties == null ? new LinkedHashMap<>() : properties)
+                .build();
+        return saveNode(node);
+    }
+
     @Transactional
     public void deleteNode(long nodeId) {
         Node node = nodeRepository.findById(nodeId)
@@ -93,6 +125,22 @@ public class NodeCommandService {
 
     // ── Facility ────────────────────────────────────────────────────────────
 
+    /** 시설 생성·수정. {@code nodeId}는 필수다 — 이름·좌표는 노드 쪽에서 설정한다(DATA_MODEL.md §2). */
+    @Transactional
+    public Facility saveFacility(Long id, long nodeId, String category, boolean onCampus,
+                                 Map<String, Object> properties) {
+        Node node = nodeRepository.findById(nodeId)
+                .orElseThrow(() -> new NodeNotFoundException(nodeId));
+
+        return saveFacility(Facility.builder()
+                .id(id)
+                .node(node)
+                .category(category)
+                .onCampus(onCampus)
+                .properties(properties == null ? new LinkedHashMap<>() : properties)
+                .build());
+    }
+
     @Transactional
     public Facility saveFacility(Facility facility) {
         Facility saved = facilityRepository.save(facility);
@@ -111,6 +159,25 @@ public class NodeCommandService {
     }
 
     // ── Edge ────────────────────────────────────────────────────────────────
+
+    /** 간선 생성·수정. {@code id}가 null이면 생성이다. */
+    @Transactional
+    public Edge saveEdge(Long id, long fromNodeId, long toNodeId, double weight,
+                         EdgeType edgeType, boolean indoor, boolean bidirectional,
+                         Map<String, Object> properties) {
+        Node fromNode = nodeRepository.findById(fromNodeId)
+                .orElseThrow(() -> new NodeNotFoundException(fromNodeId));
+        Node toNode = nodeRepository.findById(toNodeId)
+                .orElseThrow(() -> new NodeNotFoundException(toNodeId));
+
+        return saveEdge(Edge.builder()
+                .id(id)
+                .fromNode(fromNode).toNode(toNode)
+                .weight(weight).edgeType(edgeType)
+                .indoor(indoor).bidirectional(bidirectional)
+                .properties(properties == null ? new LinkedHashMap<>() : properties)
+                .build());
+    }
 
     @Transactional
     public Edge saveEdge(Edge edge) {
