@@ -1,6 +1,6 @@
 package com.honggwart.map.routing.instruction;
 
-import com.honggwart.map.domain.graph.EdgeType;
+import com.honggwart.map.domain.graph.domain.EdgeType;
 
 /**
  * 사용자 안내 step 하나 (ROUTING.md §5 · API.md §2).

@@ -2,8 +2,8 @@ package com.honggwart.map.admin.api.dto;
 
 import java.util.Map;
 
-import com.honggwart.map.domain.graph.EdgeType;
-import com.honggwart.map.domain.node.NodeType;
+import com.honggwart.map.domain.graph.domain.EdgeType;
+import com.honggwart.map.domain.node.domain.NodeType;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;

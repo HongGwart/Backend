@@ -1,8 +1,10 @@
-package com.honggwart.map.domain.node;
+package com.honggwart.map.domain.node.dao;
 
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+
+import com.honggwart.map.domain.node.domain.NodeAlias;
 
 public interface NodeAliasRepository extends JpaRepository<NodeAlias, Long> {
 

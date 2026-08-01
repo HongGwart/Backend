@@ -1,9 +1,12 @@
-package com.honggwart.map.domain.node;
+package com.honggwart.map.domain.node.dao;
 
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+
+import com.honggwart.map.domain.node.domain.Node;
+import com.honggwart.map.domain.node.domain.NodeType;
 
 public interface NodeRepository extends JpaRepository<Node, Long> {
 
@@ -23,7 +26,7 @@ public interface NodeRepository extends JpaRepository<Node, Long> {
     List<Node> findAllByNodeType(NodeType nodeType);
 
     /** 그래프 적재용 — SYMBOLIC은 제외한다(ROUTING.md §3의 0비용 관통 방지). */
-    @Query("select n from Node n where n.nodeType <> com.honggwart.map.domain.node.NodeType.SYMBOLIC")
+    @Query("select n from Node n where n.nodeType <> com.honggwart.map.domain.node.domain.NodeType.SYMBOLIC")
     List<Node> findAllTraversable();
 
     /**

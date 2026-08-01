@@ -1,4 +1,4 @@
-package com.honggwart.map.domain.node;
+package com.honggwart.map.domain.node.domain;
 
 /**
  * 노드 종류 (DATA_MODEL.md §3 — 6개 고정).

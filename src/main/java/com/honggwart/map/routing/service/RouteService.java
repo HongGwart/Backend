@@ -10,10 +10,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.honggwart.map.global.exception.CustomException;
 import com.honggwart.map.global.exception.ErrorCode;
-import com.honggwart.map.domain.graph.EdgeType;
-import com.honggwart.map.domain.node.Node;
-import com.honggwart.map.domain.node.NodeRepository;
-import com.honggwart.map.domain.node.NodeType;
+import com.honggwart.map.domain.graph.domain.EdgeType;
+import com.honggwart.map.domain.node.domain.Node;
+import com.honggwart.map.domain.node.dao.NodeRepository;
+import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.routing.algorithm.Dijkstra;
 import com.honggwart.map.routing.graph.EdgeRef;
 import com.honggwart.map.routing.graph.GraphNode;

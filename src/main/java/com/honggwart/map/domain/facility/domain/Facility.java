@@ -1,4 +1,4 @@
-package com.honggwart.map.domain.facility;
+package com.honggwart.map.domain.facility.domain;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -7,7 +7,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import com.honggwart.map.domain.common.model.BaseEntity;
-import com.honggwart.map.domain.node.Node;
+import com.honggwart.map.domain.node.domain.Node;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;

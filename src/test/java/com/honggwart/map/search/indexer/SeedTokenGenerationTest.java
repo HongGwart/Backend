@@ -8,9 +8,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import com.honggwart.map.domain.node.Node;
-import com.honggwart.map.domain.node.NodeAliasRepository;
-import com.honggwart.map.domain.node.NodeRepository;
+import com.honggwart.map.domain.node.domain.Node;
+import com.honggwart.map.domain.node.dao.NodeAliasRepository;
+import com.honggwart.map.domain.node.dao.NodeRepository;
 import com.honggwart.map.support.IntegrationTestSupport;
 
 /**

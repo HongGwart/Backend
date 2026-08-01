@@ -1,9 +1,11 @@
-package com.honggwart.map.domain.graph;
+package com.honggwart.map.domain.graph.dao;
 
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+
+import com.honggwart.map.domain.graph.domain.Edge;
 
 public interface EdgeRepository extends JpaRepository<Edge, Long> {
 

@@ -9,19 +9,19 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.honggwart.map.global.exception.CustomException;
 import com.honggwart.map.global.exception.ErrorCode;
-import com.honggwart.map.domain.facility.Facility;
-import com.honggwart.map.domain.facility.FacilityRepository;
-import com.honggwart.map.domain.graph.Edge;
-import com.honggwart.map.domain.graph.EdgeRepository;
-import com.honggwart.map.domain.graph.EdgeType;
-import com.honggwart.map.domain.node.Node;
-import com.honggwart.map.domain.node.NodeAlias;
-import com.honggwart.map.domain.node.NodeAliasRepository;
-import com.honggwart.map.domain.node.NodeRepository;
-import com.honggwart.map.domain.node.NodeType;
+import com.honggwart.map.domain.facility.domain.Facility;
+import com.honggwart.map.domain.facility.dao.FacilityRepository;
+import com.honggwart.map.domain.graph.domain.Edge;
+import com.honggwart.map.domain.graph.dao.EdgeRepository;
+import com.honggwart.map.domain.graph.domain.EdgeType;
+import com.honggwart.map.domain.node.domain.Node;
+import com.honggwart.map.domain.node.domain.NodeAlias;
+import com.honggwart.map.domain.node.dao.NodeAliasRepository;
+import com.honggwart.map.domain.node.dao.NodeRepository;
+import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.routing.graph.GraphChangedEvent;
-import com.honggwart.map.search.indexer.NodeDeletedEvent;
-import com.honggwart.map.search.indexer.NodePersistedEvent;
+import com.honggwart.map.domain.node.domain.event.NodeDeletedEvent;
+import com.honggwart.map.domain.node.domain.event.NodePersistedEvent;
 
 /**
  * 그래프·검색 데이터의 <b>쓰기 진입점</b>이자 동기화 이벤트 발행 지점 (API.md §3).

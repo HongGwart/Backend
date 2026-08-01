@@ -5,11 +5,11 @@ import java.util.List;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.honggwart.map.domain.graph.Edge;
-import com.honggwart.map.domain.graph.EdgeRepository;
-import com.honggwart.map.domain.node.Node;
-import com.honggwart.map.domain.node.NodeRepository;
-import com.honggwart.map.domain.node.NodeType;
+import com.honggwart.map.domain.graph.domain.Edge;
+import com.honggwart.map.domain.graph.dao.EdgeRepository;
+import com.honggwart.map.domain.node.domain.Node;
+import com.honggwart.map.domain.node.dao.NodeRepository;
+import com.honggwart.map.domain.node.domain.NodeType;
 
 /**
  * DB → 인메모리 그래프 스냅샷 변환 (ROUTING.md §3).

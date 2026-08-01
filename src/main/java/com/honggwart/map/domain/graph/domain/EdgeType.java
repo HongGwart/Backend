@@ -1,4 +1,4 @@
-package com.honggwart.map.domain.graph;
+package com.honggwart.map.domain.graph.domain;
 
 /**
  * 간선 종류 = <b>이동 수단</b> (DATA_MODEL.md §3).

@@ -2,7 +2,7 @@ package com.honggwart.map.routing.graph;
 
 import java.util.Map;
 
-import com.honggwart.map.domain.graph.EdgeType;
+import com.honggwart.map.domain.graph.domain.EdgeType;
 
 /**
  * 인접 리스트에 담기는 간선 참조. <b>진행 방향이 반영된</b> 값이다.

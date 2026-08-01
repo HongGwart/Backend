@@ -7,9 +7,9 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.honggwart.map.domain.node.Node;
-import com.honggwart.map.domain.node.NodeAlias;
-import com.honggwart.map.domain.node.NodeType;
+import com.honggwart.map.domain.node.domain.Node;
+import com.honggwart.map.domain.node.domain.NodeAlias;
+import com.honggwart.map.domain.node.domain.NodeType;
 
 /**
  * SEARCH.md §3 토큰 펼침 규칙 검증 ("검증 &gt; TokenGeneratorTest").

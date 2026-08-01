@@ -1,4 +1,4 @@
-package com.honggwart.map.domain.node;
+package com.honggwart.map.domain.node.domain;
 
 import com.honggwart.map.domain.common.model.BaseEntity;
 
