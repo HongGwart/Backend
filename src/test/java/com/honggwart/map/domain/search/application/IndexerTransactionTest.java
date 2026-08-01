@@ -11,7 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.honggwart.map.admin.service.NodeCommandService;
+import com.honggwart.map.domain.node.application.AdminNodeService;
 import com.honggwart.map.global.config.ElasticsearchConfig;
 import com.honggwart.map.domain.node.domain.Node;
 import com.honggwart.map.domain.node.dao.NodeRepository;
@@ -32,7 +32,7 @@ class IndexerTransactionTest extends IntegrationTestSupport {
     private static final String 고유_검색어 = "임시색인검증노드";
 
     @Autowired
-    private NodeCommandService nodeCommandService;
+    private AdminNodeService adminNodeService;
 
     @Autowired
     private NodeRepository nodeRepository;
@@ -73,7 +73,7 @@ class IndexerTransactionTest extends IntegrationTestSupport {
     @DisplayName("롤백되면 ES에 색인되지 않는다")
     void rollbackLeavesIndexUntouched() {
         transactionTemplate.execute(status -> {
-            nodeCommandService.saveNode(newNode());
+            adminNodeService.saveNode(newNode());
             status.setRollbackOnly();
             return null;
         });
@@ -89,7 +89,7 @@ class IndexerTransactionTest extends IntegrationTestSupport {
     void commitMakesNodeImmediatelySearchable() {
         Long nodeId = null;
         try {
-            Node saved = transactionTemplate.execute(status -> nodeCommandService.saveNode(newNode()));
+            Node saved = transactionTemplate.execute(status -> adminNodeService.saveNode(newNode()));
             nodeId = saved.getId();
 
             // 동기 색인이므로 호출자가 결과를 기다린다 — 별도 대기 없이 바로 검색돼야 한다.
@@ -97,7 +97,7 @@ class IndexerTransactionTest extends IntegrationTestSupport {
             assertThat(suggestions).extracting(NodeSuggestionResponse::nodeId).contains(nodeId);
         } finally {
             if (nodeId != null) {
-                nodeCommandService.deleteNode(nodeId);
+                adminNodeService.deleteNode(nodeId);
             }
             graphRegistry.reload();
         }
@@ -106,12 +106,12 @@ class IndexerTransactionTest extends IntegrationTestSupport {
     @Test
     @DisplayName("노드를 삭제하면 색인에서도 사라진다")
     void deletionRemovesFromIndex() {
-        Node saved = transactionTemplate.execute(status -> nodeCommandService.saveNode(newNode()));
+        Node saved = transactionTemplate.execute(status -> adminNodeService.saveNode(newNode()));
         long nodeId = saved.getId();
         assertThat(searchService.autocomplete(고유_검색어, 10))
                 .extracting(NodeSuggestionResponse::nodeId).contains(nodeId);
 
-        nodeCommandService.deleteNode(nodeId);
+        adminNodeService.deleteNode(nodeId);
         graphRegistry.reload();
 
         assertThat(searchService.autocomplete(고유_검색어, 10)).isEmpty();
@@ -120,7 +120,7 @@ class IndexerTransactionTest extends IntegrationTestSupport {
     @Test
     @DisplayName("searchable을 false로 바꾸면 색인에서 삭제된다")
     void turningOffSearchableRemovesFromIndex() {
-        Node saved = transactionTemplate.execute(status -> nodeCommandService.saveNode(newNode()));
+        Node saved = transactionTemplate.execute(status -> adminNodeService.saveNode(newNode()));
         long nodeId = saved.getId();
         try {
             assertThat(searchService.autocomplete(고유_검색어, 10)).isNotEmpty();
@@ -128,13 +128,13 @@ class IndexerTransactionTest extends IntegrationTestSupport {
             transactionTemplate.execute(status -> {
                 Node node = nodeRepository.findById(nodeId).orElseThrow();
                 node.setSearchable(false);
-                return nodeCommandService.saveNode(node);
+                return adminNodeService.saveNode(node);
             });
 
             // SEARCH.md §4: searchable이 true → false로 바뀐 경우도 삭제로 처리한다.
             assertThat(searchService.autocomplete(고유_검색어, 10)).isEmpty();
         } finally {
-            nodeCommandService.deleteNode(nodeId);
+            adminNodeService.deleteNode(nodeId);
             graphRegistry.reload();
         }
     }
@@ -142,19 +142,19 @@ class IndexerTransactionTest extends IntegrationTestSupport {
     @Test
     @DisplayName("별칭을 추가하면 그 별칭으로도 검색된다")
     void addingAliasMakesItSearchable() {
-        Node saved = transactionTemplate.execute(status -> nodeCommandService.saveNode(newNode()));
+        Node saved = transactionTemplate.execute(status -> adminNodeService.saveNode(newNode()));
         long nodeId = saved.getId();
         try {
             // 노드 이름과 겹치는 글자가 없는 별칭을 쓴다. '임시별칭'처럼 앞글자가 겹치면
             // 별칭을 붙이기 전에도 노드 이름 토큰에 걸려 사전 조건이 성립하지 않는다.
             assertThat(searchService.autocomplete("제타오메가", 10)).isEmpty();
 
-            nodeCommandService.addAlias(nodeId, "제타오메가");
+            adminNodeService.addAlias(nodeId, "제타오메가");
 
             assertThat(searchService.autocomplete("제타오메가", 10))
                     .extracting(NodeSuggestionResponse::nodeId).contains(nodeId);
         } finally {
-            nodeCommandService.deleteNode(nodeId);
+            adminNodeService.deleteNode(nodeId);
             graphRegistry.reload();
         }
     }
@@ -163,13 +163,13 @@ class IndexerTransactionTest extends IntegrationTestSupport {
     @DisplayName("노드를 추가하면 그래프도 커밋 후 자동으로 다시 적재된다")
     void graphReloadsAfterCommit() {
         int before = graphRegistry.snapshot().nodeCount();
-        Node saved = transactionTemplate.execute(status -> nodeCommandService.saveNode(newNode()));
+        Node saved = transactionTemplate.execute(status -> adminNodeService.saveNode(newNode()));
         try {
             // GraphChangedEvent가 AFTER_COMMIT으로 reload를 부른다 — 수동 reload 없이 반영돼야 한다.
             assertThat(graphRegistry.snapshot().nodeCount()).isEqualTo(before + 1);
             assertThat(graphRegistry.snapshot().contains(saved.getId())).isTrue();
         } finally {
-            nodeCommandService.deleteNode(saved.getId());
+            adminNodeService.deleteNode(saved.getId());
         }
         assertThat(graphRegistry.snapshot().nodeCount()).isEqualTo(before);
     }
@@ -180,7 +180,7 @@ class IndexerTransactionTest extends IntegrationTestSupport {
         int before = graphRegistry.snapshot().nodeCount();
 
         transactionTemplate.execute(status -> {
-            nodeCommandService.saveNode(newNode());
+            adminNodeService.saveNode(newNode());
             status.setRollbackOnly();
             return null;
         });
