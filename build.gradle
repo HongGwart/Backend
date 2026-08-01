@@ -17,11 +17,6 @@ repositories {
 	mavenCentral()
 }
 
-ext {
-	// Testcontainers BOM — Spring Boot 4의 dependency-management가 관리하지 않는 버전이 있어 명시
-	testcontainersVersion = '1.20.4'
-}
-
 dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
@@ -41,18 +36,16 @@ dependencies {
 
 	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
 	testImplementation 'org.springframework.boot:spring-boot-testcontainers'
-	testImplementation 'org.testcontainers:postgresql'
-	testImplementation 'org.testcontainers:elasticsearch'
-	testImplementation 'org.testcontainers:junit-jupiter'
+	// Testcontainers 2.x는 모듈 좌표를 testcontainers-* 로 바꿨다(1.x의 org.testcontainers:postgresql →
+	// org.testcontainers:testcontainers-postgresql). INFRASTRUCTURE.md는 1.x 기준 이름을 적고 있으나
+	// 버전을 명시하지 않고 Spring Boot 4가 관리하는 2.0.5를 그대로 따른다 — 1.x로 내리면
+	// 번들된 docker-java가 API 1.32로 협상해 Docker 29.x가 "client version too old"로 거절한다.
+	testImplementation 'org.testcontainers:testcontainers-postgresql'
+	testImplementation 'org.testcontainers:testcontainers-elasticsearch'
+	testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
 	testCompileOnly 'org.projectlombok:lombok'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 	testAnnotationProcessor 'org.projectlombok:lombok'
-}
-
-dependencyManagement {
-	imports {
-		mavenBom "org.testcontainers:testcontainers-bom:${testcontainersVersion}"
-	}
 }
 
 tasks.named('test') {
