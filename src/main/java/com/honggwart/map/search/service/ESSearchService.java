@@ -60,9 +60,15 @@ public class ESSearchService implements SearchService {
                 .withQuery(builder -> builder.bool(bool -> bool
                         // ngram_tokens는 색인 시점에 edge_ngram이 걸려 있어 평범한 match가 곧 prefix 매칭이다.
                         // 질의에까지 ngram을 적용하면 매칭이 어긋난다(§2 "edge_ngram은 색인 전용").
+                        //
+                        // operator=AND인 이유: 기본값 OR이면 질의 토큰 중 하나만 걸려도 히트라
+                        // '임시별칭'이 '임시색인검증노드'를 끌어온다(둘 다 '임시'를 포함). 자동완성에서
+                        // 이 느슨함은 무관한 후보를 섞어 넣는다. §5가 제안하는 bool_prefix도
+                        // "마지막 항만 prefix, 나머지는 모두 일치"라 AND 쪽에 가깝다.
                         .should(should -> should.match(match -> match
                                 .field("ngram_tokens")
-                                .query(text)))
+                                .query(text)
+                                .operator(co.elastic.clients.elasticsearch._types.query_dsl.Operator.And)))
                         .should(should -> should.match(match -> match
                                 .field("tokens")
                                 .query(text)

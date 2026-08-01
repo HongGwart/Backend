@@ -63,7 +63,7 @@
       실외 회전만 생성하는 step 추출(§5), `RouteService`가 `routes[]` 반환(§6).
 - **검증**: Dijkstra 단위 테스트 + `usedTarget`/실외 회전 규칙 테스트.
 ### Search (참조: SEARCH.md)
-- [ ] `SearchService` 인터페이스 + `ESSearchService`, `NodeDocument`, `TokenGenerator`,
+- [x] `SearchService` 인터페이스 + `ESSearchService`, `NodeDocument`, `TokenGenerator`,
       `NodeIndexer`(AFTER_COMMIT 동기 색인), ElasticsearchConfig(인덱스 settings/mappings).
 - **검증**: `TokenGeneratorTest`, `SearchIntegrationTest`(Testcontainers ES), `IndexerTransactionTest`.
 
@@ -339,6 +339,34 @@
   - **다음 반복 시작점**: Search (C) — `NodePersistedEvent`/`NodeDeletedEvent` +
     `@TransactionalEventListener(AFTER_COMMIT)` 동기 색인, `IndexerTransactionTest`
     (롤백 시 미색인 / 커밋 시 즉시 검색 가능).
+
+- **Iter 11 — Phase 3 Search (C) / 트랜잭션 동기화 트리거 — Search 완료** ✅
+  - `NodePersistedEvent`·`NodeDeletedEvent`·`GraphChangedEvent`,
+    `NodeIndexer`에 AFTER_COMMIT 리스너, `GraphRegistry`에 reload 리스너,
+    `NodeCommandService`(쓰기 진입점 + 이벤트 발행 — Phase 4 AdminController가 이것을 호출).
+  - **판단 4건**:
+    1. **AFTER_COMMIT** — 커밋 전에 색인하면 롤백 시 ES에만 남는 유령 문서가 생긴다.
+       **ES도 GraphRegistry도 트랜잭션을 따라 롤백되지 않는다**는 것이 이 설계의 근거다.
+    2. **리스너에 `REQUIRES_NEW`** — 이 시점의 원래 트랜잭션은 이미 커밋돼 재사용할 수 없어,
+       새 트랜잭션 없이는 노드·별칭 조회가 실패한다.
+    3. **색인 후 명시적 refresh** — ES 기본 refresh 주기가 1초라 없으면 "저장했는데 안 나오는"
+       구간이 생긴다. §4의 동기 색인 취지와 "커밋 → 즉시 검색 가능" 검증을 만족시키려면 필요.
+       비용은 관리자 편집 빈도상 감당 가능하고, 대량 변경은 `reindexAll`이 한 번만 refresh한다.
+    4. **이벤트 발행을 한곳(`NodeCommandService`)에 모았다.** 리포지토리를 직접 쓰면 색인·그래프가
+       조용히 어긋난다. 변경 종류별 발행 대상도 구분(별칭·시설=색인만, 간선=그래프만, 노드=둘 다).
+  - ⚠️ **빨간불 1건이 실제 품질 문제를 드러냄**: 별칭 테스트의 사전 조건이 깨졌는데, 원인은
+    `'임시별칭'`과 `'임시색인검증노드'`가 `임시` 토큰을 공유해 매칭된 것.
+    테스트 문구만 고치지 않고 **질의를 `operator=AND`로 조였다** — 기본 OR이면 질의 토큰 중
+    하나만 걸려도 히트라 자동완성에 무관한 후보가 섞인다. §5가 제안한 `bool_prefix`도
+    "마지막 항만 prefix, 나머지는 모두 일치"라 AND 쪽에 가깝다.
+    기존 검색 케이스(공학·T·T501·t501·501호·공학관 501)는 전부 그대로 통과.
+  - 검증: `./gradlew test` **163 tests BUILD SUCCESSFUL** (신규 7).
+    · `IndexerTransactionTest`: **롤백 → 미색인 + DB에도 없음**, **커밋 → 즉시 검색 가능**,
+      삭제 → 색인에서 제거, **searchable true→false → 삭제로 처리**(§4),
+      별칭 추가 → 그 별칭으로 검색, **커밋 후 그래프 자동 reload**, **롤백 시 그래프 불변**.
+  - **다음 반복 시작점**: Phase 4 API — `SearchController`(`/api/search/autocomplete`,
+    `/api/nodes/{id}`), `RouteController`(`/api/route`), `ApiExceptionHandler`.
+    **DoD 3·4·5가 여기서 초록불이 된다.**
 
 ## 참조 문서
 - 인덱스: `.claude/PLAN.md` · 청사진: `.claude/ARCHITECTURE.md`

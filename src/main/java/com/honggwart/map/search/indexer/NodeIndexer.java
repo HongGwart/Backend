@@ -7,8 +7,12 @@ import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import com.honggwart.map.domain.facility.Facility;
 import com.honggwart.map.domain.facility.FacilityRepository;
@@ -22,8 +26,8 @@ import com.honggwart.map.search.es.NodeSearchRepository;
 /**
  * ES 색인 동기화 (SEARCH.md §4·§6).
  *
- * <p>이번 단계는 <b>전체 재색인</b>과 단건 색인/삭제까지다. 트랜잭션 커밋 후 이벤트 수신은
- * 다음 단계에서 붙인다.
+ * <p>전략은 <b>트랜잭션 커밋 후 동기 색인</b>이다. 변경 트랜잭션이 커밋되면 이벤트가 도착하고,
+ * 이 컴포넌트가 노드·별칭·부모·시설을 다시 읽어 도큐먼트를 upsert한다.
  */
 @Component
 public class NodeIndexer {
@@ -37,15 +41,49 @@ public class NodeIndexer {
     private final NodeAliasRepository nodeAliasRepository;
     private final FacilityRepository facilityRepository;
     private final NodeSearchRepository nodeSearchRepository;
+    private final ElasticsearchOperations elasticsearchOperations;
 
     public NodeIndexer(NodeRepository nodeRepository,
                        NodeAliasRepository nodeAliasRepository,
                        FacilityRepository facilityRepository,
-                       NodeSearchRepository nodeSearchRepository) {
+                       NodeSearchRepository nodeSearchRepository,
+                       ElasticsearchOperations elasticsearchOperations) {
         this.nodeRepository = nodeRepository;
         this.nodeAliasRepository = nodeAliasRepository;
         this.facilityRepository = facilityRepository;
         this.nodeSearchRepository = nodeSearchRepository;
+        this.elasticsearchOperations = elasticsearchOperations;
+    }
+
+    /**
+     * 커밋 후 동기 색인 (SEARCH.md §4).
+     *
+     * <p><b>AFTER_COMMIT인 이유</b>: 커밋 전에 색인하면 트랜잭션이 롤백됐을 때 ES에만 존재하는
+     * 유령 문서가 남는다. RDB를 진실의 원천으로 두는 이상 색인은 커밋이 확정된 뒤여야 한다.
+     *
+     * <p><b>REQUIRES_NEW인 이유</b>: 이 시점의 원래 트랜잭션은 이미 커밋돼 재사용할 수 없다.
+     * 새 트랜잭션을 열지 않으면 노드·별칭 조회가 실패한다.
+     *
+     * <p>실패는 로그만 남긴다(§4-7). 색인 실패로 이미 커밋된 사용자 변경을 되돌릴 수는 없고,
+     * 재색인으로 복구할 수 있기 때문이다. 알림·재시도는 1차 범위 밖이다.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public void onNodePersisted(NodePersistedEvent event) {
+        try {
+            index(event.nodeId());
+        } catch (Exception exception) {
+            log.error("색인 실패: nodeId={}. 전체 재색인으로 복구할 수 있습니다.", event.nodeId(), exception);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onNodeDeleted(NodeDeletedEvent event) {
+        try {
+            delete(event.nodeId());
+        } catch (Exception exception) {
+            log.error("색인 삭제 실패: nodeId={}", event.nodeId(), exception);
+        }
     }
 
     /**
@@ -74,6 +112,7 @@ public class NodeIndexer {
 
         nodeSearchRepository.deleteAll();
         nodeSearchRepository.saveAll(documents);
+        refresh();
         log.info("전체 재색인 완료: {}건", documents.size());
         return documents.size();
     }
@@ -95,10 +134,26 @@ public class NodeIndexer {
             return;
         }
         nodeSearchRepository.save(document);
+        refresh();
     }
 
     public void delete(long nodeId) {
         nodeSearchRepository.deleteById(String.valueOf(nodeId));
+        refresh();
+    }
+
+    /**
+     * 색인 직후 검색 가능하도록 강제 refresh한다.
+     *
+     * <p>ES는 기본 1초 주기로만 refresh하므로 이것이 없으면 "저장했는데 검색되지 않는" 구간이
+     * 생긴다. SEARCH.md §4가 동기 색인을 택한 이유(호출자가 결과를 기다림)와 검증 항목
+     * "커밋 → 즉시 검색 가능"을 만족시키려면 필요하다.
+     *
+     * <p>비용: 관리자 편집은 드문 작업이라 편집당 refresh는 감당할 만하다. 대량 변경은
+     * {@link #reindexAll()}이 한 번만 refresh하도록 따로 처리한다.
+     */
+    private void refresh() {
+        elasticsearchOperations.indexOps(NodeDocument.class).refresh();
     }
 
     private NodeDocument toDocument(Node node,

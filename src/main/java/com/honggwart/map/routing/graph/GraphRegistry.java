@@ -5,6 +5,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * 인메모리 그래프 보관소 (ROUTING.md §3).
@@ -30,6 +32,21 @@ public class GraphRegistry implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         reload();
+    }
+
+    /**
+     * 노드·간선 변경 커밋 후 그래프를 다시 만든다 (API.md §3 동기화 트리거).
+     *
+     * <p>커밋 후에 거는 이유는 색인과 같다 — 롤백된 변경이 인메모리 그래프에만 남으면
+     * DB와 그래프가 어긋나고, 그 불일치는 재기동 전까지 지속된다.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onGraphChanged(GraphChangedEvent event) {
+        try {
+            reload();
+        } catch (Exception exception) {
+            log.error("그래프 재적재 실패. /api/admin/graph/reload로 복구할 수 있습니다.", exception);
+        }
     }
 
     /** 전체 재빌드. 관리자 API의 노드·간선 변경 커밋 후 이벤트로 호출된다(API.md §3). */
