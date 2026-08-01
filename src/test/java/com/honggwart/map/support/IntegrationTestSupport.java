@@ -2,6 +2,7 @@ package com.honggwart.map.support;
 
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ActiveProfiles;
 
 /**
  * PostgreSQL·Elasticsearch 컨테이너를 띄우는 통합 테스트 공통 베이스.
@@ -10,6 +11,7 @@ import org.springframework.context.annotation.Import;
  * 컨테이너가 재사용된다(클래스마다 새로 뜨지 않는다).
  */
 @SpringBootTest
+@ActiveProfiles("test")
 @Import(TestcontainersConfiguration.class)
 public abstract class IntegrationTestSupport {
 }

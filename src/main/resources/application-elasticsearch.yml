@@ -1,0 +1,7 @@
+# Elasticsearch 접속. 환경과 무관하게 항상 포함되므로 on-profile 가드를 두지 않는다.
+#
+# 통합 테스트에서는 Testcontainers 의 @ServiceConnection 이 이 값을 덮어쓴다.
+# 1차 프로토타입은 인증을 쓰지 않아 자격 증명 항목이 없다.
+spring:
+  elasticsearch:
+    uris: ${ELASTICSEARCH_URIS:http://localhost:9200}
