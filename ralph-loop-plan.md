@@ -310,6 +310,36 @@
     코드로) + `ESSearchService.autocomplete`(§5). Iter 1·3에서 curl로 검증한 그 settings를
     그대로 코드에 옮기면 된다.
 
+- **Iter 10 — Phase 3 Search (B) / 인덱스 + 도큐먼트 + 자동완성 + 전체 재색인** ✅
+  - `es/nodes-settings.json`·`es/nodes-mappings.json`(§2 원문), `NodeDocument`,
+    `NodeSearchRepository`, `ElasticsearchConfig`(기동 시 인덱스 생성),
+    `SearchService`/`ESSearchService`(§5), `NodeIndexer.reindexAll()`(§6), DTO 2종.
+  - **판단 4건**:
+    1. **settings/mappings를 JSON 리소스로 두고 애너테이션으로 참조.** 같은 설정을 문서와 코드에
+       두 번 적지 않기 위함이며, Iter 1·3에서 curl로 검증한 JSON을 그대로 옮겼다.
+    2. **`createIndex = false` + 기동 시 명시적 생성.** 리포지토리 자동 생성에 맡기면 인덱스가
+       언제 생기는지 불명확하고 실패가 조용히 넘어간다. 설정 없이 색인이 시작되면 ES가 동적
+       매핑을 만들어 `ngram_tokens`가 평범한 text가 되고 **오류 없이 prefix 검색만 망가진다.**
+    3. **질의에 edge_ngram을 적용하지 않는다**(§2 "edge_ngram은 색인 전용"). `ngram_tokens`에
+       평범한 `match`를 쓰는 것이 곧 prefix 매칭이다. + `tokens` 완전 일치에 boost 3.0.
+    4. **노드당 도큐먼트 1개**라 §5의 "node_id distinct"는 구조적으로 보장되지만, 색인이 깨진
+       경우에도 한 줄이 유지되도록 Java에서 한 번 더 접었다.
+  - ⚠️ 빨간불 1건: 인덱스 settings 단언이 실패 — settings가 `index` 아래 **중첩**되어 오는데
+    최상위 키를 훑었다. 구조를 확인하고 문자열 전체 대조로 수정.
+  - 검증: `./gradlew test` **156 tests BUILD SUCCESSFUL** (신규 13).
+    · **DoD 3 선행 확인**: `autocomplete("공학")` → 공학관·공학관 501호 모두 반환.
+    · 표기 변형 `T501`/`T동 501`/`공학관 501`/`501호`가 **모두 같은 노드**로 귀결.
+    · 대소문자 무시(`t501`), 같은 nodeId 중복 없음, limit 준수, 빈 질의 빈 목록.
+    · **WAYPOINT·JUNCTION이 색인에 없음**(301·302·401·411 부재로 확인).
+    · category는 편의시설에만(CAFE), 일반 노드는 null.
+    · `findById`가 RDB에서 parent·entrances(대표 입구 1개)·facility(onCampus=false)까지 반환.
+    · **인덱스가 동적 매핑이 아님을 settings 문자열로 직접 확인**(nori_tokenizer·icu_normalizer·
+      edge_ngram·place_* 분석기 존재) → Phase 0 커스텀 이미지가 실제로 값을 하는 지점.
+    · 재색인 멱등성.
+  - **다음 반복 시작점**: Search (C) — `NodePersistedEvent`/`NodeDeletedEvent` +
+    `@TransactionalEventListener(AFTER_COMMIT)` 동기 색인, `IndexerTransactionTest`
+    (롤백 시 미색인 / 커밋 시 즉시 검색 가능).
+
 ## 참조 문서
 - 인덱스: `.claude/PLAN.md` · 청사진: `.claude/ARCHITECTURE.md`
 - 영역별: INFRASTRUCTURE / DATA_MODEL / ROUTING / SEARCH / API `.md`

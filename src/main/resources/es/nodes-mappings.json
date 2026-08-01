@@ -1,0 +1,18 @@
+{
+  "properties": {
+    "node_id": { "type": "long" },
+    "node_type": { "type": "keyword" },
+    "display_name": { "type": "keyword" },
+    "tokens": {
+      "type": "keyword",
+      "normalizer": "place_keyword_normalizer"
+    },
+    "ngram_tokens": {
+      "type": "text",
+      "analyzer": "place_index_analyzer",
+      "search_analyzer": "place_search_analyzer"
+    },
+    "category": { "type": "keyword" },
+    "weight": { "type": "float" }
+  }
+}

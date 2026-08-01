@@ -1,0 +1,133 @@
+package com.honggwart.map.search.service;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.elasticsearch.client.elc.NativeQuery;
+import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
+import org.springframework.data.elasticsearch.core.SearchHit;
+import org.springframework.data.elasticsearch.core.SearchHits;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.honggwart.map.domain.facility.Facility;
+import com.honggwart.map.domain.facility.FacilityRepository;
+import com.honggwart.map.domain.node.Node;
+import com.honggwart.map.domain.node.NodeRepository;
+import com.honggwart.map.domain.node.NodeType;
+import com.honggwart.map.search.api.dto.NodeDetail;
+import com.honggwart.map.search.api.dto.NodeSuggestion;
+import com.honggwart.map.search.es.NodeDocument;
+
+/**
+ * Elasticsearch 기반 자동완성 구현 (SEARCH.md §5).
+ */
+@Service
+public class ESSearchService implements SearchService {
+
+    /** API.md §1 — limit 상한. */
+    private static final int MAX_LIMIT = 50;
+
+    /** 완전 일치 토큰에 주는 가산점. prefix 조각보다 정확한 표기를 위로 올린다. */
+    private static final float EXACT_TOKEN_BOOST = 3.0f;
+
+    private final ElasticsearchOperations elasticsearchOperations;
+    private final NodeRepository nodeRepository;
+    private final FacilityRepository facilityRepository;
+
+    public ESSearchService(ElasticsearchOperations elasticsearchOperations,
+                           NodeRepository nodeRepository,
+                           FacilityRepository facilityRepository) {
+        this.elasticsearchOperations = elasticsearchOperations;
+        this.nodeRepository = nodeRepository;
+        this.facilityRepository = facilityRepository;
+    }
+
+    @Override
+    public List<NodeSuggestion> autocomplete(String query, int limit) {
+        // 정규화(NFC·소문자·공백 단일화)는 §2의 char_filter와 lowercase 필터가 색인·질의에 동일하게
+        // 적용하므로 클라이언트 측은 trim만 한다.
+        String text = query == null ? "" : query.trim();
+        if (text.isEmpty()) {
+            return List.of();
+        }
+        int size = Math.clamp(limit, 1, MAX_LIMIT);
+
+        NativeQuery nativeQuery = NativeQuery.builder()
+                .withQuery(builder -> builder.bool(bool -> bool
+                        // ngram_tokens는 색인 시점에 edge_ngram이 걸려 있어 평범한 match가 곧 prefix 매칭이다.
+                        // 질의에까지 ngram을 적용하면 매칭이 어긋난다(§2 "edge_ngram은 색인 전용").
+                        .should(should -> should.match(match -> match
+                                .field("ngram_tokens")
+                                .query(text)))
+                        .should(should -> should.match(match -> match
+                                .field("tokens")
+                                .query(text)
+                                .boost(EXACT_TOKEN_BOOST)))
+                        .minimumShouldMatch("1")))
+                .withPageable(PageRequest.of(0, size))
+                .build();
+
+        SearchHits<NodeDocument> hits = elasticsearchOperations.search(nativeQuery, NodeDocument.class);
+
+        // 노드당 도큐먼트가 하나라 중복은 구조적으로 생기지 않지만, 색인이 깨져 같은 노드가
+        // 두 도큐먼트로 남는 경우에도 응답이 한 줄로 유지되도록 한 번 더 접는다(§5-4).
+        LinkedHashSet<Long> seen = new LinkedHashSet<>();
+        List<NodeSuggestion> suggestions = new ArrayList<>();
+        for (SearchHit<NodeDocument> hit : hits) {
+            NodeDocument document = hit.getContent();
+            if (document.getNodeId() == null || !seen.add(document.getNodeId())) {
+                continue;
+            }
+            suggestions.add(new NodeSuggestion(
+                    document.getNodeId(),
+                    document.getDisplayName(),
+                    document.getNodeType(),
+                    document.getCategory()));
+        }
+        return List.copyOf(suggestions);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<NodeDetail> findById(long nodeId) {
+        return nodeRepository.findById(nodeId).map(this::toDetail);
+    }
+
+    private NodeDetail toDetail(Node node) {
+        Node parent = node.getParentNode();
+        NodeDetail.ParentSummary parentSummary = parent == null
+                ? null
+                : new NodeDetail.ParentSummary(parent.getId(), parent.getDisplayName());
+
+        List<NodeDetail.EntranceSummary> entrances = nodeRepository
+                .findAllByParentNodeIdAndNodeType(node.getId(), NodeType.ENTRANCE).stream()
+                .map(entrance -> new NodeDetail.EntranceSummary(
+                        entrance.getId(),
+                        entrance.getName(),
+                        Boolean.TRUE.equals(entrance.getProperties().get("isPrimary"))))
+                .toList();
+
+        NodeDetail.FacilitySummary facility = facilityRepository.findByNodeId(node.getId())
+                .map(row -> new NodeDetail.FacilitySummary(row.getCategory(), row.isOnCampus()))
+                .orElse(null);
+
+        return new NodeDetail(
+                node.getId(),
+                node.getNodeType().name(),
+                node.getDisplayName(),
+                node.getFloor(),
+                node.getRoomNumber(),
+                parentSummary,
+                entrances,
+                facility);
+    }
+
+    /** 색인 시 카테고리를 채우기 위한 조회 — {@code NodeIndexer}가 쓴다. */
+    Optional<Facility> facilityOf(long nodeId) {
+        return facilityRepository.findByNodeId(nodeId);
+    }
+}
