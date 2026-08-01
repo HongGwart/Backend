@@ -16,7 +16,7 @@ import com.honggwart.map.global.config.ElasticsearchConfig;
 import com.honggwart.map.domain.node.domain.Node;
 import com.honggwart.map.domain.node.dao.NodeRepository;
 import com.honggwart.map.domain.node.domain.NodeType;
-import com.honggwart.map.routing.graph.GraphRegistry;
+import com.honggwart.map.domain.routing.application.GraphRegistry;
 import com.honggwart.map.search.api.dto.NodeSuggestion;
 import com.honggwart.map.search.service.SearchService;
 import com.honggwart.map.support.IntegrationTestSupport;
