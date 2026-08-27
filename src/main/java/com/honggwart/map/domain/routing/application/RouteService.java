@@ -182,8 +182,25 @@ public class RouteService {
         GraphNode used = graph.node(usedNodeId);
         // 출입구가 아니면 entranceName은 null이다(API.md §2).
         String entranceName = used != null && used.nodeType() == NodeType.ENTRANCE ? used.name() : null;
+
+        // 표시명·좌표는 usedNodeId가 아니라 검색 노드 기준이다(API.md §2). SYMBOLIC 건물은 통행
+        // 대상이 아니지만 metadata 맵에는 있으므로 graph.node로 조회된다. 스냅샷이 DB보다 뒤처져
+        // 검색 노드를 못 찾으면 실제 경로 끝점으로 대체한다.
+        GraphNode searched = graph.node(endpoints.nodeId());
+        if (searched == null) {
+            searched = used;
+        }
         return new RouteResult.Endpoint(
-                endpoints.nodeId(), usedNodeId, entranceName, endpoints.multiEntrance());
+                endpoints.nodeId(),
+                searched == null ? null : label(searched),
+                searched == null ? 0.0 : searched.lat(),
+                searched == null ? 0.0 : searched.lng(),
+                usedNodeId, entranceName, endpoints.multiEntrance());
+    }
+
+    /** 표시명은 {@code display_name} 우선, 없으면 {@code name} — 안내 문구와 같은 폴백이다. */
+    private static String label(GraphNode node) {
+        return node.displayName() != null ? node.displayName() : node.name();
     }
 
     /** 한 끝점의 탐색 후보 집합. 모드와 무관하므로 요청당 한 번만 만든다. */

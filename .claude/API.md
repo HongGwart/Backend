@@ -78,87 +78,126 @@ GET /api/nodes/101
 
 응답은 **경로 후보 배열**이다. 모드마다 한 개씩, 최대 3개를 한 번에 반환한다.
 
+아래는 **V2 시드에 대해 실제로 나가는 응답**을 그대로 옮긴 것이다(`fromNodeId=103` 공학관 101호 → `toNodeId=201` 학생회관 카페). 손으로 지어낸 예시가 구현과 어긋나지 않도록, 이 블록은 실행 결과를 캡처해 갱신한다.
+
 ```jsonc
-GET /api/route?fromNodeId=101&toNodeId=250
+GET /api/route?fromNodeId=103&toNodeId=201&mode=SHORTEST
 → 200
 {
   "routes": [
   {
-    "mode": "INDOOR_PREFERRED",       // 이 후보를 만들어낸 라우팅 모드
+    "mode": "SHORTEST",               // 이 후보를 만들어낸 라우팅 모드
     "summary": {
-      "distanceMeters": 450,          // 가중치 적용 전 raw weight(미터) 합
-      "durationSeconds": 418,         // 추정 보행 시간 (거리 / 1.2 m/s)
-      "floorChanges": 1,
+      "distanceMeters": 177.0,        // 가중치 적용 전 raw weight(미터) 합
+      "durationSeconds": 148,         // 추정 보행 시간 (거리 / 1.2 m/s)
+      "floorChanges": 0,
       "bound": {                      // 경로 전체 바운딩 박스 (클라 지도 auto-fit)
-        "minLat": 37.5517275, "minLng": 126.922741,
-        "maxLat": 37.5527698, "maxLng": 126.9266102
+        "minLat": 37.551,    "minLng": 126.92525,
+        "maxLat": 37.55175,  "maxLng": 126.9265
       },
       "features": {                   // 선택된 경로상 시설 통과 횟수 (EdgeType에서 파생)
-        "stairs": 0, "elevators": 1, "doors": 2, "crosswalks": 1
+        "stairs": 0, "elevators": 0, "doors": 2, "crosswalks": 0
       }
     },
 
-    "from": { "nodeId": 101, "usedNodeId": 551, "entranceName": "정문", "multiEntrance": false },
-    "to":   { "nodeId": 250, "usedNodeId": 902, "entranceName": "후문", "multiEntrance": true },
+    // name·lat·lng는 usedNodeId가 아니라 검색 노드(nodeId) 기준이다
+    "from": { "nodeId": 103, "name": "공학관 101호", "lat": 37.551, "lng": 126.9254,
+              "usedNodeId": 103, "entranceName": null, "multiEntrance": false },
+    "to":   { "nodeId": 201, "name": "학생회관 카페", "lat": 37.55175, "lng": 126.9265,
+              "usedNodeId": 201, "entranceName": null, "multiEntrance": false },
 
     // (1) 렌더링용 전체 노드열 — 곡선 포함 모든 점 (점별 메타 보유)
     "polyline": [
-      { "lat": 37.5517275, "lng": 126.9266102, "floor": 1, "indoor": true }
-      // ... 모든 노드
+      { "lat": 37.551,   "lng": 126.9254,  "floor": 1, "indoor": true  },
+      { "lat": 37.55105, "lng": 126.92525, "floor": 1, "indoor": true  },
+      { "lat": 37.551,   "lng": 126.9257,  "floor": 1, "indoor": false },
+      { "lat": 37.5511,  "lng": 126.9258,  "floor": 0, "indoor": false },
+      { "lat": 37.5514,  "lng": 126.92597, "floor": 0, "indoor": false },
+      { "lat": 37.5517,  "lng": 126.9261,  "floor": 0, "indoor": false },
+      { "lat": 37.5517,  "lng": 126.9262,  "floor": 1, "indoor": true  },
+      { "lat": 37.5517,  "lng": 126.9264,  "floor": 1, "indoor": true  },
+      { "lat": 37.55175, "lng": 126.9265,  "floor": 1, "indoor": true  }
     ],
 
     // (2) 안내용 step — 의미 있는 지점만. 각 step은 표시할 지도 context를 보유
     "steps": [
     {
       "type": "DEPART",
-      "instruction": "공학관 정문에서 출발합니다",
-      "distanceMeters": 0, "durationSeconds": 0,
-      "polylineRange": [0, 0],
+      "instruction": "공학관 101호에서 출발합니다",
+      "lat": 37.551, "lng": 126.9254, "bearing": 292.8,
+      "distanceMeters": 54.0, "durationSeconds": 45,
+      "polylineRange": [0, 2],
       "context": { "indoor": true, "buildingNodeId": 1, "buildingName": "공학관", "floor": 1 },
-      "road": null, "landmark": null
+      "road": "공학관 1층 중앙복도", "landmark": null
     },
     {
-      "type": "TURN_LEFT",
-      "instruction": "좌회전 후 직진하세요",
-      "distanceMeters": 202, "durationSeconds": 184,
-      "polylineRange": [1, 12],
-      "context": { "indoor": false, "buildingNodeId": null, "buildingName": null, "floor": null },
-      "road": "와우산로",
-      "landmark": { "nodeId": 320, "name": "다윈브이스토리미술학원", "lat": 37.5527532, "lng": 126.924372 }
+      "type": "EXIT_BUILDING",
+      "instruction": "건물 밖으로 나가세요",
+      "lat": 37.551, "lng": 126.9257, "bearing": 38.4,
+      "distanceMeters": 85.0, "durationSeconds": 71,
+      "polylineRange": [2, 5],
+      "context": { "indoor": false, "buildingNodeId": null, "buildingName": null, "floor": 1 },
+      "road": "캠퍼스 보행로", "landmark": null
+    },
+    {
+      "type": "TURN_RIGHT",
+      "instruction": "우회전 후 직진하세요",
+      "lat": 37.5517, "lng": 126.9261, "bearing": 90.0,
+      "distanceMeters": 9.0, "durationSeconds": 8,
+      "polylineRange": [5, 6],
+      "context": { "indoor": false, "buildingNodeId": null, "buildingName": null, "floor": 0 },
+      "road": "캠퍼스 보행로", "landmark": null
     },
     {
       "type": "ENTER_BUILDING",
-      "instruction": "본관 안으로 들어가세요",
-      "distanceMeters": 5, "durationSeconds": 4,
-      "polylineRange": [12, 13],
-      "context": { "indoor": true, "buildingNodeId": 2, "buildingName": "본관", "floor": 1 },
-      "road": null, "landmark": null
-    },
-    {
-      "type": "FLOOR_CHANGE",
-      "instruction": "엘리베이터로 5층까지 올라가세요",
-      "distanceMeters": 0, "durationSeconds": 30,
-      "polylineRange": [13, 14],
-      "context": { "indoor": true, "buildingNodeId": 2, "buildingName": "본관", "floor": 5 },
-      "meta": { "fromFloor": 1, "toFloor": 5, "transport": "ELEVATOR" },
+      "instruction": "학생회관 안으로 들어가세요",
+      "lat": 37.5517, "lng": 126.9262, "bearing": 90.0,
+      "distanceMeters": 29.0, "durationSeconds": 24,
+      "polylineRange": [6, 8],
+      "context": { "indoor": true, "buildingNodeId": 3, "buildingName": "학생회관", "floor": 1 },
       "road": null, "landmark": null
     },
     {
       "type": "ARRIVE",
-      "instruction": "본관 501호에 도착했습니다",
-      "distanceMeters": 0, "durationSeconds": 0,
-      "polylineRange": [14, 14],
-      "context": { "indoor": true, "buildingNodeId": 2, "buildingName": "본관", "floor": 5 },
-      "road": null, "landmark": null
+      "instruction": "학생회관 카페에 도착했습니다",
+      "lat": 37.55175, "lng": 126.9265, "bearing": 57.8,   // 직전 구간 방위를 복사한다
+      "distanceMeters": 0.0, "durationSeconds": 0,
+      "polylineRange": [8, 8],
+      "context": { "indoor": true, "buildingNodeId": 3, "buildingName": "학생회관", "floor": 1 },
+      "road": "학생회관 1층 복도", "landmark": null
     }
     ]
-  },
+  }
 
-  // 나머지 후보도 동일한 구조. mode만 다르다.
-  { "mode": "SHORTEST",        "summary": { ... }, "from": { ... }, "to": { ... }, "polyline": [ ... ], "steps": [ ... ] },
-  { "mode": "STAIR_AVOIDANCE", "summary": { ... }, "from": { ... }, "to": { ... }, "polyline": [ ... ], "steps": [ ... ] }
+  // mode를 생략하면 나머지 후보도 같은 구조로 이어진다. mode만 다르다.
+  // { "mode": "INDOOR_PREFERRED", ... }, { "mode": "STAIR_AVOIDANCE", ... }
   ]
 }
+```
+
+`FLOOR_CHANGE`가 포함된 step은 이런 모양이다(`fromNodeId=103&toNodeId=101`, 계단으로 1층 → 5층).
+
+```jsonc
+{
+  "type": "FLOOR_CHANGE",
+  "instruction": "계단으로 5층까지 올라가세요",
+  "lat": 37.5511, "lng": 126.92535,
+  "bearing": null,                    // 수직 이동에는 수평 방위가 없다
+  "distanceMeters": 34.0, "durationSeconds": 28,
+  "polylineRange": [2, 7],
+  "context": { "indoor": true, "buildingNodeId": 1, "buildingName": "공학관", "floor": 5 },
+  "meta": { "fromFloor": 1, "toFloor": 5, "transport": "STAIR" },
+  "road": null, "landmark": null
+}
+```
+
+검색 노드가 SYMBOLIC이면 `from`/`to`의 이름·좌표는 **건물**의 것이고 `usedNodeId`만 출입구를 가리킨다(`fromNodeId=1&toNodeId=2`).
+
+```jsonc
+"from": { "nodeId": 1, "name": "공학관", "lat": 37.5511,  "lng": 126.9253,
+          "usedNodeId": 13, "entranceName": "3층 연결통로", "multiEntrance": true },
+"to":   { "nodeId": 2, "name": "본관",   "lat": 37.55215, "lng": 126.9252,
+          "usedNodeId": 23, "entranceName": "3층 연결통로", "multiEntrance": true }
 ```
 
 **파라미터**
@@ -196,7 +235,10 @@ GET /api/route?fromNodeId=101&toNodeId=250
 
 **필드 의미 — from/to**
 
+Naver `summary.ways[]`에 대응하되, 노드 id 기반이라 검색·상세 API와 그대로 이어진다.
+
 - `from.nodeId` / `to.nodeId`: 사용자가 검색·지정한 노드. `usedNodeId`는 실제로 경로가 출발/도착한 노드이며, 검색 노드가 `SYMBOLIC`이면 그 자손 ENTRANCE 노드 중 하나가 된다(RouteService가 [ROUTING.md](ROUTING.md) §4 다중 출발/도착 Dijkstra로 자동 선택). 검색 노드가 SYMBOLIC이 아니면 `usedNodeId == nodeId`.
+- `name` / `lat` / `lng`: **`nodeId`(검색 노드) 기준**이지 `usedNodeId` 기준이 아니다. 마커에 찍어야 할 것은 사용자가 고른 "공학관"이지 서버가 자동 선택한 "정문"이 아니고, 출입구 좌표는 이미 `polyline`의 양 끝에 있어 중복이기 때문이다. `name`은 `display_name` 우선, 없으면 `name`. 이 필드들 덕분에 출발·도착 마커를 그리는 데 `GET /api/nodes/{nodeId}` 추가 호출이 필요 없다.
 - `entranceName`: `usedNodeId` 노드의 `name`("정문"·"후문"·"3층 연결통로"). 출입구가 아니면 null.
 - `multiEntrance`: 검색 노드가 `node_type = ENTRANCE`인 자식을 2개 이상 가질 때 `true` (Naver `ways[].multiEntrance` 대응, 클라 UI 힌트).
 
@@ -208,8 +250,12 @@ GET /api/route?fromNodeId=101&toNodeId=250
 **필드 의미 — steps**
 
 - `distanceMeters` / `durationSeconds`: 해당 step의 `polylineRange` 구간 edge들의 거리/시간 합.
-- `polylineRange = [startIndex, endIndex]`: 해당 step이 덮는 polyline 인덱스 구간. 곡선은 단일 step의 range 안에 흡수됨.
-- `context`: **이 step 동안 화면에 표시할 지도**. `indoor=false`면 실외 기본 지도, `indoor=true`면 `buildingNodeId`의 `floor` 평면도를 오버레이한다. 전환 step(`ENTER_BUILDING`/`EXIT_BUILDING`/`FLOOR_CHANGE`) 사이 구간은 context가 불변이므로 step당 단일 값이 보장된다. `FLOOR_CHANGE`의 `context.floor`는 이동 후 도착 층(`meta.toFloor`)이다. (지도 평면도 에셋 자체는 클라이언트 책임 — 백엔드는 `(buildingNodeId, floor)` 키만 제공한다.)
+- `polylineRange = [startIndex, endIndex]`: 해당 step이 덮는 polyline 인덱스 구간. 곡선은 단일 step의 range 안에 흡수됨. **`DEPART`도 다음 이벤트 지점까지 덮으므로 `[0,0]`이 아니고 거리도 0이 아니다** — 그래야 step들의 `distanceMeters` 합이 총 거리와 같아진다.
+- `lat` / `lng`: 이 step이 시작하는 지점. `polyline[polylineRange[0]]`과 **같은 점을 중복해서** 싣는다. 안내 목록·마커만 그릴 때 polyline을 역참조하지 않게 하기 위함이다(Naver `steps[].lng`/`lat` 대응).
+- `bearing`: 이 step의 첫 구간 진행 방위. **정북이 0이고 시계 방향으로 증가하는 [0, 360)**이며 소수점 1자리로 반올림된다. 턴 화살표 회전과 지도 heading 정렬용이다(Naver `eye`/`lookAt`이 카메라 위치·시선 두 점으로 주는 정보를 각도 하나로 준다). 회전 step의 값은 **회전을 마친 뒤 향하는 방향**이고, `ARRIVE`는 덮는 구간이 없으므로 **직전 구간의 방위를 복사**한다. 다음 두 경우에는 `null`이다 — 수평 방위가 정의되지 않는데 0.0으로 채우면 "정북"이라는 틀린 신호가 되기 때문이다.
+  - `FLOOR_CHANGE`처럼 수직 이동 간선으로 시작하는 step
+  - 출발지 = 목적지라 이동 자체가 없는 경우
+- `context`: **이 step 동안 화면에 표시할 지도**. `indoor=false`면 실외 기본 지도, `indoor=true`면 `buildingNodeId`의 `floor` 평면도를 오버레이한다. 전환 step(`ENTER_BUILDING`/`EXIT_BUILDING`/`FLOOR_CHANGE`) 사이 구간은 context가 불변이므로 step당 단일 값이 보장된다. `FLOOR_CHANGE`의 `context.floor`는 이동 후 도착 층(`meta.toFloor`)이다. `floor`는 실외 step에서도 **null이 아니라 시작 노드의 floor**이며, 실외 노드는 0이고 지상 출입구는 1이다([DATA_MODEL.md](DATA_MODEL.md)) — 즉 `indoor=false`일 때 이 값은 평면도 키가 아니라 참고값이다. (지도 평면도 에셋 자체는 클라이언트 책임 — 백엔드는 `(buildingNodeId, floor)` 키만 제공한다.)
 - `road`: 실외 도로명 또는 실내 통로/복도명 (`edge.properties.roadName`/`corridorName`에서 파생, nullable).
 - `landmark`: step이 참조하는 랜드마크 POI `{ nodeId?, name, lat, lng }` (`node.properties.landmark` 또는 인접 POI 노드에서 파생, nullable).
 
@@ -224,6 +270,33 @@ GET /api/route?fromNodeId=101&toNodeId=250
 ```
 
 `transport`는 `STAIR` | `ELEVATOR` (해당 구간 Edge.edge_type에서 도출).
+
+**Naver 길찾기 응답과의 대응** (`naver_map_response_example.json`)
+
+프론트엔드가 naver map API를 쓰므로 Naver 보행 길찾기 응답을 기준으로 본 계약을 점검했다. **결론은 형식 채택이 아니라 필드 보강이다.** naver.maps JS SDK에는 Directions 응답을 그대로 소비하는 API가 없어 클라이언트는 어떤 형식을 받든 `naver.maps.LatLng(lat, lng)` 배열로 변환해야 하고, 오히려 Naver Directions의 `[lng, lat]` 순서는 SDK 생성자와 반대다. 게다가 본 도메인의 핵심인 층·실내·건물 정보는 Naver 스키마에 들어갈 자리가 없다.
+
+| Naver | 본 계약 |
+|---|---|
+| `summary.distance` / `duration` | `summary.distanceMeters` / `durationSeconds` |
+| `summary.bound` `[[lng,lat],[lng,lat]]` | `summary.bound` `{minLat,minLng,maxLat,maxLng}` |
+| `summary.stair` / `elevator` / `crosswalk` | `summary.features.{stairs,elevators,crosswalks}` |
+| `summary.ways[]` `{lng,lat,name,multiEntrance}` | `from` / `to` (+ `nodeId`·`usedNodeId`로 검색·상세 API와 연결) |
+| `summary.option` | `mode` |
+| `legs[].steps[].lng` / `lat` | `steps[].lat` / `lng` |
+| `steps[].turn`(정수) + `turnDesc` | `steps[].type`(enum) + `instruction` |
+| `steps[].eye` / `lookAt` (카메라 두 점) | `steps[].bearing` (각도 하나) |
+| `steps[].path` `"lng,lat lng,lat …"` | 루트 단위 `polyline[]` + `steps[].polylineRange` |
+| `steps[].poi` | `steps[].landmark` (+ `nodeId`) |
+| `steps[].road` | `steps[].road` (실내는 복도명) |
+| — | `polyline[].floor`/`indoor`, `steps[].context`, `FLOOR_CHANGE.meta`, `summary.floorChanges` ← 실내 라우팅 고유 |
+
+**의도적으로 채택하지 않은 것**
+
+- `legs[]` 계층과 경유지 — 경유지를 받지 않으므로 계층이 늘 1단이다.
+- `option` / `dupOptions` 방식의 **중복 경로 병합** — 위 "중복 병합 안 함" 참조. 후보마다 모드 라벨을 붙여야 한다.
+- `stepCount`(걸음 수), `turnInfo`(보조 안내), `junc`(교차로명), `upwa`, `cross`.
+- 횡단보도를 독립 step(`turn:8`)으로 만드는 방식 — 현재는 `summary.features.crosswalks` 카운트만 제공한다.
+- `overpass`/`underpass`/`escalator`/`steppingstone` 및 RAMP — 본 도메인 비대상.
 
 **에러**
 
@@ -328,6 +401,19 @@ curl -s "http://localhost:8080/api/route?fromNodeId=1&toNodeId=2" \
 
 # mode 필터 — 길이 1의 배열이어야 한다(단일 객체가 아님)
 curl -s "http://localhost:8080/api/route?fromNodeId=1&toNodeId=2&mode=STAIR_AVOIDANCE" | jq '.routes | length'
+
+# step의 lat·lng가 polyline[polylineRange[0]]과 같은 점인지 — 모든 행의 두 열이 같아야 한다
+curl -s "http://localhost:8080/api/route?fromNodeId=103&toNodeId=201&mode=SHORTEST" \
+  | jq -r '.routes[0] as $r | $r.steps[]
+           | "\(.type)\t[\(.lat),\(.lng)]\t[\($r.polyline[.polylineRange[0]].lat),\($r.polyline[.polylineRange[0]].lng)]"'
+
+# bearing — 수직 이동(FLOOR_CHANGE)만 null이어야 한다
+curl -s "http://localhost:8080/api/route?fromNodeId=103&toNodeId=101&mode=SHORTEST" \
+  | jq -c '.routes[0].steps[] | {type, bearing}'
+
+# from/to의 name·lat·lng가 검색 노드(건물) 기준이고 usedNodeId만 출입구인지
+curl -s "http://localhost:8080/api/route?fromNodeId=1&toNodeId=2&mode=SHORTEST" \
+  | jq '.routes[0].from, .routes[0].to'
 ```
 
 ## 참조 (References)

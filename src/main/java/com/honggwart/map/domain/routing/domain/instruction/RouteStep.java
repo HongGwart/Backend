@@ -5,12 +5,22 @@ import com.honggwart.map.domain.graph.domain.EdgeType;
 /**
  * 사용자 안내 step 하나 (ROUTING.md §5 · API.md §2).
  *
+ * @param lat           이 step이 시작하는 지점. {@code polyline[polylineRange.start]}와 같은 점을
+ *                      중복해서 싣는다 — 안내 목록만 그릴 때 polyline을 역참조하지 않게 하기 위함이다
+ *                      (Naver {@code steps[].lat/lng} 대응).
+ * @param bearing       이 step의 첫 구간 진행 방위(정북 0, 시계 방향, [0,360)). 턴 화살표 회전과
+ *                      지도 heading 정렬용이다(Naver {@code eye}/{@code lookAt} 대응).
+ *                      <b>수직 이동 step과 출발지 = 목적지일 때는 null</b>이다 — 수평 방위가 정의되지
+ *                      않는데 0.0으로 채우면 "정북"이라는 틀린 신호가 되기 때문이다.
  * @param polylineRange 이 step이 덮는 polyline 인덱스 구간 {@code [start, end]}.
  *                      직진 구간 안의 노드가 몇 개든 step은 하나이며, 곡선은 이 구간에 흡수된다.
  */
 public record RouteStep(
         StepType type,
         String instruction,
+        double lat,
+        double lng,
+        Double bearing,
         double distanceMeters,
         long durationSeconds,
         PolylineRange polylineRange,

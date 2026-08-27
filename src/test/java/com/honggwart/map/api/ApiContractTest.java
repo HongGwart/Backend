@@ -1,5 +1,6 @@
 package com.honggwart.map.api;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -195,11 +196,40 @@ class ApiContractTest extends IntegrationTest {
                     .andExpect(jsonPath("$.routes[0].from.nodeId").value(공학관_101호))
                     .andExpect(jsonPath("$.routes[0].from.usedNodeId").value(공학관_101호))
                     .andExpect(jsonPath("$.routes[0].from.multiEntrance").value(false))
+                    .andExpect(jsonPath("$.routes[0].from.name").value("공학관 101호"))
+                    .andExpect(jsonPath("$.routes[0].from.lat").value(37.551))
+                    .andExpect(jsonPath("$.routes[0].from.lng").value(126.9254))
+                    .andExpect(jsonPath("$.routes[0].to.name").value("학생회관 카페"))
+                    .andExpect(jsonPath("$.routes[0].to.lat").value(37.55175))
+                    .andExpect(jsonPath("$.routes[0].to.lng").value(126.9265))
                     .andExpect(jsonPath("$.routes[0].polyline[0].lat").exists())
                     .andExpect(jsonPath("$.routes[0].polyline[0].indoor").exists())
                     .andExpect(jsonPath("$.routes[0].steps[0].type").value("DEPART"))
                     .andExpect(jsonPath("$.routes[0].steps[0].instruction").exists())
-                    .andExpect(jsonPath("$.routes[0].steps[0].context.indoor").exists());
+                    .andExpect(jsonPath("$.routes[0].steps[0].context.indoor").exists())
+                    // step은 시작 좌표와 진행 방위를 직접 싣는다 — polyline 역참조가 필요 없다.
+                    .andExpect(jsonPath("$.routes[0].steps[0].lat").value(37.551))
+                    .andExpect(jsonPath("$.routes[0].steps[0].lng").value(126.9254))
+                    .andExpect(jsonPath("$.routes[0].steps[0].bearing").isNumber());
+        }
+
+        @Test
+        @DisplayName("SYMBOLIC 출발: name·lat·lng는 검색 노드(건물) 기준, usedNodeId는 출입구다")
+        void endpointLabelFollowsSearchedNodeNotEntrance() throws Exception {
+            mockMvc.perform(get("/api/route")
+                            .param("fromNodeId", String.valueOf(공학관))
+                            .param("toNodeId", String.valueOf(본관))
+                            .param("mode", "SHORTEST"))
+                    .andExpect(status().isOk())
+                    // 마커에 찍어야 할 것은 사용자가 고른 "공학관"이지 자동 선택된 출입구가 아니다.
+                    .andExpect(jsonPath("$.routes[0].from.name").value("공학관"))
+                    .andExpect(jsonPath("$.routes[0].from.lat").value(37.5511))
+                    .andExpect(jsonPath("$.routes[0].from.lng").value(126.9253))
+                    .andExpect(jsonPath("$.routes[0].to.name").value("본관"))
+                    .andExpect(jsonPath("$.routes[0].to.lat").value(37.55215))
+                    // 좌표는 건물이지만 경로가 실제로 출발한 노드는 그 자손 출입구다.
+                    .andExpect(jsonPath("$.routes[0].from.usedNodeId").value(13))
+                    .andExpect(jsonPath("$.routes[0].from.entranceName").value("3층 연결통로"));
         }
 
         @Test
@@ -225,6 +255,20 @@ class ApiContractTest extends IntegrationTest {
                     .andExpect(jsonPath("$.routes[0].steps[?(@.type == 'FLOOR_CHANGE')].meta.transport")
                             .value("STAIR"))
                     .andExpect(jsonPath("$.routes[0].steps[?(@.type == 'DEPART')].meta").isEmpty());
+        }
+
+        @Test
+        @DisplayName("수직 이동 step의 bearing은 null이고 수평 step은 숫자다")
+        void floorChangeHasNoBearing() throws Exception {
+            mockMvc.perform(get("/api/route")
+                            .param("fromNodeId", String.valueOf(공학관_101호))
+                            .param("toNodeId", String.valueOf(공학관_501호))
+                            .param("mode", "SHORTEST"))
+                    .andExpect(status().isOk())
+                    // 시드 경로는 DEPART → FLOOR_CHANGE(계단) → ARRIVE 세 step이다.
+                    .andExpect(jsonPath("$.routes[0].steps[1].type").value("FLOOR_CHANGE"))
+                    .andExpect(jsonPath("$.routes[0].steps[1].bearing").value(nullValue()))
+                    .andExpect(jsonPath("$.routes[0].steps[0].bearing").isNumber());
         }
 
         @Test
