@@ -407,4 +407,76 @@ class StepExtractorTest {
                 .containsExactly(StepType.DEPART, StepType.ARRIVE);
         assertThat(steps).allSatisfy(step -> assertThat(step.distanceMeters()).isZero());
     }
+
+    // ── 좌표·방위 (API.md §2 steps[].lat/lng/bearing) ────────────────────────
+
+    @Test
+    @DisplayName("step의 lat·lng는 polylineRange가 시작하는 노드의 좌표다")
+    void stepCoordinatesMatchRangeStartNode() {
+        List<GraphNode> nodes = List.of(
+                node(1, 37.5510, 126.9250, 0),
+                node(2, 37.5513, 126.9250, 0),
+                node(3, 37.5513, 126.9245, 0),
+                node(4, 37.5516, 126.9245, 0));
+        List<RouteStep> steps = extract(nodes,
+                List.of(edge(101, 1, 2, 30, EdgeType.OUTDOOR_PATH, false),
+                        edge(102, 2, 3, 40, EdgeType.OUTDOOR_PATH, false),
+                        edge(103, 3, 4, 50, EdgeType.OUTDOOR_PATH, false)));
+
+        // 클라이언트가 polyline을 역참조하지 않아도 되도록 같은 점을 중복해 싣는다.
+        assertThat(steps).allSatisfy(step -> {
+            GraphNode start = nodes.get(step.polylineRange().start());
+            assertThat(step.lat()).isEqualTo(start.lat());
+            assertThat(step.lng()).isEqualTo(start.lng());
+        });
+    }
+
+    @Test
+    @DisplayName("bearing은 회전 이후 방향이고 ARRIVE는 직전 구간 방위를 복사한다")
+    void bearingIsOutgoingDirectionAndArriveCopiesPrevious() {
+        List<RouteStep> steps = extract(
+                List.of(node(1, 37.5510, 126.9250, 0),
+                        node(2, 37.5513, 126.9250, 0),   // 북진
+                        node(3, 37.5513, 126.9245, 0)),  // 서진 → 좌회전
+                List.of(edge(101, 1, 2, 30, EdgeType.OUTDOOR_PATH, false),
+                        edge(102, 2, 3, 40, EdgeType.OUTDOOR_PATH, false)));
+
+        assertThat(steps).extracting(RouteStep::type)
+                .containsExactly(StepType.DEPART, StepType.TURN_LEFT, StepType.ARRIVE);
+        assertThat(steps.getFirst().bearing()).isEqualTo(0.0, within(0.1));
+        // 좌회전 step의 방위는 회전을 마친 뒤 향하는 방향이다 — 화살표를 그 방향으로 돌린다.
+        assertThat(steps.get(1).bearing()).isEqualTo(270.0, within(0.1));
+        // ARRIVE는 덮는 구간이 없으므로 마지막으로 진행하던 방향을 그대로 쓴다.
+        assertThat(steps.getLast().bearing()).isEqualTo(steps.get(1).bearing());
+    }
+
+    @Test
+    @DisplayName("수직 이동 step의 bearing은 null이다")
+    void verticalTransportHasNoBearing() {
+        List<RouteStep> steps = extract(
+                List.of(node(1, 37.5510, 126.9250, 1),
+                        node(2, 37.5511, 126.9250, 1),
+                        node(3, 37.5511, 126.9250, 5)),
+                List.of(edge(101, 1, 2, 10, EdgeType.CORRIDOR, true),
+                        edge(102, 2, 3, 20, EdgeType.ELEVATOR, true)));
+
+        // 0.0으로 채우면 "정북"이라는 틀린 신호가 된다 — 수평 방위가 없으면 없다고 말한다.
+        assertThat(steps).filteredOn(step -> step.type() == StepType.FLOOR_CHANGE)
+                .singleElement()
+                .satisfies(step -> assertThat(step.bearing()).isNull());
+        assertThat(steps.getFirst().bearing()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("출발지 = 목적지면 bearing이 없다")
+    void noBearingWhenThereIsNoMovement() {
+        GraphSnapshot graph = GraphSnapshot.of(
+                List.of(node(1, 37.5510, 126.9250, 0)), List.of());
+
+        List<RouteStep> steps = StepExtractor.extract(graph, List.of(1L), List.of());
+
+        assertThat(steps).allSatisfy(step -> assertThat(step.bearing()).isNull());
+        // 좌표는 이동이 없어도 유효하다.
+        assertThat(steps).allSatisfy(step -> assertThat(step.lat()).isEqualTo(37.5510));
+    }
 }

@@ -171,9 +171,13 @@ public final class StepExtractor {
                 distance += graph.edge(edgePath.get(e)).weight();
             }
             EdgeRef representative = representativeEdge(graph, edgePath, start);
+            GraphNode startNode = graph.node(nodePath.get(start));
             steps.add(new RouteStep(
                     event.type(),
                     InstructionWriter.write(graph, event, nodePath),
+                    startNode.lat(),
+                    startNode.lng(),
+                    bearing(graph, nodePath, edgePath, start),
                     distance,
                     Math.round(distance / WALKING_SPEED_MPS),
                     new RouteStep.PolylineRange(start, end),
@@ -183,6 +187,35 @@ public final class StepExtractor {
                     landmark(graph, nodePath, start, end)));
         }
         return List.copyOf(steps);
+    }
+
+    /**
+     * step 첫 구간의 진행 방위 (API.md §2).
+     *
+     * <p>마지막 step(ARRIVE)은 덮는 구간이 없으므로 <b>직전 구간의 방위를 복사</b>한다 — 도착 화면의
+     * 화살표는 마지막으로 진행하던 방향을 가리켜야 한다. 인덱스 클램프는 {@link #representativeEdge}와
+     * 같은 관례다.
+     *
+     * <p>방위는 반드시 {@code nodePath}의 연속한 두 노드로 계산한다. {@link EdgeRef}의
+     * {@code fromNodeId}/{@code toNodeId}를 쓰면 안 되는데, 양방향 간선의 뒤집힌 사본은 인접
+     * 리스트에만 있고 {@code edgesById}는 정방향 원본을 보관하므로 간선이 가리키는 방향이 실제
+     * 진행 방향과 반대일 수 있기 때문이다(GraphSnapshot §of).
+     *
+     * @return 수직 이동 구간이거나 출발지 = 목적지면 null. 그 외에는 [0, 360)을 소수점 1자리로
+     *         반올림한 값 — 부동소수 잡음이 API 계약에 새지 않게 한다.
+     */
+    private static Double bearing(GraphSnapshot graph, List<Long> nodePath,
+                                  List<Long> edgePath, int startIndex) {
+        if (nodePath.size() < 2) {
+            return null;
+        }
+        int index = Math.min(startIndex, nodePath.size() - 2);
+        if (graph.edge(edgePath.get(index)).isVerticalTransport()) {
+            return null;
+        }
+        double degrees = BearingCalculator.bearing(
+                graph.node(nodePath.get(index)), graph.node(nodePath.get(index + 1)));
+        return Math.round(degrees * 10) / 10.0;
     }
 
     /**

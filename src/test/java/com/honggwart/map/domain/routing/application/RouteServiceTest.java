@@ -93,6 +93,39 @@ class RouteServiceTest extends IntegrationTest {
         }
 
         @Test
+        @DisplayName("step의 lat·lng는 polyline[polylineRange[0]]과 같은 점이다")
+        void stepCoordinatesAgreeWithPolyline() {
+            RouteResult route = routeService
+                    .route(공학관_101호, 학생회관_카페, Set.of(RoutingMode.SHORTEST)).getFirst();
+
+            // 두 곳에 실린 같은 점이므로 어긋나면 클라이언트가 서로 다른 위치를 그리게 된다.
+            assertThat(route.steps()).allSatisfy(step -> {
+                RouteResult.PolylinePoint point = route.polyline().get(step.polylineRange().start());
+                assertThat(step.lat()).isEqualTo(point.lat());
+                assertThat(step.lng()).isEqualTo(point.lng());
+            });
+        }
+
+        @Test
+        @DisplayName("from·to의 name·lat·lng는 usedNodeId가 아니라 검색 노드 기준이다")
+        void endpointLabelFollowsSearchedNode() {
+            RouteResult route = routeService
+                    .route(공학관, 학생회관_카페, Set.of(RoutingMode.SHORTEST)).getFirst();
+
+            // 검색 노드는 SYMBOLIC 건물이고 실제 출발은 그 자손 출입구다.
+            assertThat(route.from().nodeId()).isEqualTo(공학관);
+            assertThat(route.from().usedNodeId()).isNotEqualTo(공학관);
+            assertThat(route.from().name()).isEqualTo("공학관");
+            assertThat(route.from().lat()).isEqualTo(37.55110, within(1e-9));
+            assertThat(route.from().lng()).isEqualTo(126.92530, within(1e-9));
+            // 출입구 좌표는 polyline의 첫 점에 이미 있으므로 여기 담지 않는다.
+            assertThat(route.from().lat()).isNotEqualTo(route.polyline().getFirst().lat());
+
+            assertThat(route.to().name()).isEqualTo("학생회관 카페");
+            assertThat(route.to().lat()).isEqualTo(37.55175, within(1e-9));
+        }
+
+        @Test
         @DisplayName("summary.features는 간선 종류별 통과 횟수를 센다")
         void featuresCountEdgeTypes() {
             // 실내 계단 경로: 411 → 414 → 412 → 413 (STAIR 3개), 엘리베이터 0개

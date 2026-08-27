@@ -50,11 +50,16 @@ public record RouteResult(
 
     /**
      * @param nodeId        사용자가 검색·지정한 노드
+     * @param name          {@code nodeId} 노드의 표시명. 마커 라벨용.
+     * @param lat           {@code nodeId} 노드의 좌표. <b>{@code usedNodeId}가 아니라 검색 노드
+     *                      기준</b>이다 — 사용자가 고른 것은 "공학관"이지 자동 선택된 "정문"이 아니고,
+     *                      출입구 좌표는 이미 {@code polyline}의 양 끝에 있어 중복이기 때문이다.
      * @param usedNodeId    실제로 경로가 출발/도착한 노드. 검색 노드가 SYMBOLIC이면 그 자손 ENTRANCE 중 하나다.
      * @param entranceName  {@code usedNodeId} 노드의 이름. 출입구가 아니면 null.
      * @param multiEntrance 검색 노드가 ENTRANCE 자손을 2개 이상 가질 때 true (클라 UI 힌트).
      */
-    public record Endpoint(long nodeId, long usedNodeId, String entranceName, boolean multiEntrance) {
+    public record Endpoint(long nodeId, String name, double lat, double lng,
+                           long usedNodeId, String entranceName, boolean multiEntrance) {
     }
 
     /** {@code indoor}는 저장되지 않는 파생 필드 — 자신에서 출발하는 간선의 실내 여부다(ROUTING.md §5). */

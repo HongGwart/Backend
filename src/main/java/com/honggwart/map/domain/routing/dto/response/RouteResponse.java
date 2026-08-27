@@ -66,10 +66,15 @@ public record RouteResponse(List<RouteDto> routes) {
     public record FeaturesDto(int stairs, int elevators, int doors, int crosswalks) {
     }
 
-    public record EndpointDto(long nodeId, long usedNodeId, String entranceName, boolean multiEntrance) {
+    /**
+     * @param name 검색 노드의 표시명, {@code lat}·{@code lng}도 <b>검색 노드</b>의 좌표다
+     *             (Naver {@code summary.ways[]} 대응).
+     */
+    public record EndpointDto(long nodeId, String name, double lat, double lng,
+                              long usedNodeId, String entranceName, boolean multiEntrance) {
         static EndpointDto from(RouteResult.Endpoint endpoint) {
-            return new EndpointDto(endpoint.nodeId(), endpoint.usedNodeId(),
-                    endpoint.entranceName(), endpoint.multiEntrance());
+            return new EndpointDto(endpoint.nodeId(), endpoint.name(), endpoint.lat(), endpoint.lng(),
+                    endpoint.usedNodeId(), endpoint.entranceName(), endpoint.multiEntrance());
         }
     }
 
@@ -80,6 +85,8 @@ public record RouteResponse(List<RouteDto> routes) {
     }
 
     /**
+     * @param bearing       진행 방위. 수직 이동 step과 출발지 = 목적지일 때 null이며, 그때도
+     *                      {@code road}·{@code landmark}처럼 <b>필드는 null로 내보낸다</b>.
      * @param polylineRange {@code [start, end]} — 객체가 아니라 배열이다(API.md §2 예시).
      * @param meta          FLOOR_CHANGE에만 존재하므로 null이면 필드 자체를 내보내지 않는다.
      *                      반면 {@code road}·{@code landmark}는 계약상 null로 노출된다.
@@ -87,6 +94,9 @@ public record RouteResponse(List<RouteDto> routes) {
     public record StepDto(
             String type,
             String instruction,
+            double lat,
+            double lng,
+            Double bearing,
             double distanceMeters,
             long durationSeconds,
             List<Integer> polylineRange,
@@ -99,6 +109,9 @@ public record RouteResponse(List<RouteDto> routes) {
             return new StepDto(
                     step.type().name(),
                     step.instruction(),
+                    step.lat(),
+                    step.lng(),
+                    step.bearing(),
                     step.distanceMeters(),
                     step.durationSeconds(),
                     List.of(step.polylineRange().start(), step.polylineRange().end()),
