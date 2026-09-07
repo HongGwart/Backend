@@ -113,11 +113,12 @@ public final class StepExtractor {
                     && edges.get(runEnd + 1).edgeType() == edge.edgeType()) {
                 runEnd++;
             }
-            int fromFloor = graph.node(nodePath.get(index)).floor();
-            int toFloor = graph.node(nodePath.get(runEnd + 1)).floor();
-            if (fromFloor != toFloor) {
+            GraphNode from = graph.node(nodePath.get(index));
+            GraphNode to = graph.node(nodePath.get(runEnd + 1));
+            if (!from.floor().equals(to.floor())) {
                 events.add(new Event(index, StepType.FLOOR_CHANGE,
-                        new RouteStep.FloorChangeMeta(fromFloor, toFloor, edge.edgeType())));
+                        new RouteStep.FloorChangeMeta(from.floor(), to.floor(),
+                                from.floorOrder(), to.floorOrder(), edge.edgeType())));
             }
             index = runEnd + 1;
         }
@@ -234,20 +235,22 @@ public final class StepExtractor {
 
     private static RouteStep.StepContext context(GraphSnapshot graph, long nodeId, EdgeRef edge, Event event) {
         boolean indoor = edge != null && edge.indoor();
-        Integer floor = event.type() == StepType.FLOOR_CHANGE && event.meta() != null
+        String floor = event.type() == StepType.FLOOR_CHANGE && event.meta() != null
                 // FLOOR_CHANGE의 context.floor는 도착 층이다(API.md §2).
                 ? event.meta().toFloor()
                 : graph.node(nodeId).floor();
+        int floorOrder = event.type() == StepType.FLOOR_CHANGE && event.meta() != null
+                ? event.meta().toFloorOrder() : graph.node(nodeId).floorOrder();
 
         if (!indoor) {
             // 실외면 건물 필드는 null이다(ROUTING.md §5).
-            return new RouteStep.StepContext(false, null, null, floor);
+            return new RouteStep.StepContext(false, null, null, floor, floorOrder);
         }
         GraphNode building = graph.symbolicAncestor(nodeId);
         return new RouteStep.StepContext(true,
                 building == null ? null : building.id(),
                 building == null ? null : building.name(),
-                floor);
+                floor, floorOrder);
     }
 
     /** 실외면 도로명, 실내면 복도명 (API.md §2). 없으면 null. */
@@ -334,8 +337,8 @@ public final class StepExtractor {
             // 조사를 붙여 쓰지 않고 어구째 고른다. "계단"은 받침이 있어 "으로", "엘리베이터"는
             // 받침이 없어 "로"가 붙는다 — "%s로"처럼 획일적으로 이으면 "계단로"가 된다.
             String transport = meta.transport() == EdgeType.ELEVATOR ? "엘리베이터로" : "계단으로";
-            String direction = meta.toFloor() > meta.fromFloor() ? "올라가세요" : "내려가세요";
-            return "%s %d층까지 %s".formatted(transport, meta.toFloor(), direction);
+            String direction = meta.toFloorOrder() > meta.fromFloorOrder() ? "올라가세요" : "내려가세요";
+            return "%s %s층까지 %s".formatted(transport, meta.toFloor(), direction);
         }
 
         /**

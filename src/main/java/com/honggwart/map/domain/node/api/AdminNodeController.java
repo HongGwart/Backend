@@ -64,7 +64,7 @@ public class AdminNodeController {
         return adminNodeService.saveNode(
                 id,
                 request.name(),
-                request.lat(), request.lng(), request.floorOrDefault(),
+                request.lat(), request.lng(), request.floorOrDefault(), request.floorOrderOrDefault(),
                 request.parentNodeId(),
                 request.nodeType(),
                 request.searchableOrDefault(),

@@ -17,11 +17,16 @@ public record GraphNode(
         long id,
         double lat,
         double lng,
-        int floor,
+        String floor,
+        int floorOrder,
         NodeType nodeType,
         String name,
         String displayName,
         Long parentNodeId,
         Map<String, Object> properties
 ) {
+    public GraphNode(long id, double lat, double lng, int floor, NodeType nodeType,
+                     String name, String displayName, Long parentNodeId, Map<String,Object> properties) {
+        this(id, lat, lng, Integer.toString(floor), floor, nodeType, name, displayName, parentNodeId, properties);
+    }
 }

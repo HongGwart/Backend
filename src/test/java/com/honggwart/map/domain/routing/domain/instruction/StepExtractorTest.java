@@ -145,11 +145,11 @@ class StepExtractorTest {
         RouteStep floorChange = steps.stream()
                 .filter(step -> step.type() == StepType.FLOOR_CHANGE).findFirst().orElseThrow();
         assertThat(floorChange.meta().transport()).isEqualTo(EdgeType.ELEVATOR);
-        assertThat(floorChange.meta().fromFloor()).isEqualTo(1);
-        assertThat(floorChange.meta().toFloor()).isEqualTo(5);
+        assertThat(floorChange.meta().fromFloor()).isEqualTo("1");
+        assertThat(floorChange.meta().toFloor()).isEqualTo("5");
         assertThat(floorChange.instruction()).isEqualTo("엘리베이터로 5층까지 올라가세요");
         // context.floor는 도착 층이다(API.md §2).
-        assertThat(floorChange.context().floor()).isEqualTo(5);
+        assertThat(floorChange.context().floor()).isEqualTo("5");
     }
 
     @Test
@@ -168,8 +168,8 @@ class StepExtractorTest {
                 .filter(step -> step.type() == StepType.FLOOR_CHANGE).toList();
         // 간선마다 만들면 "2층까지", "3층까지"가 줄줄이 나온다.
         assertThat(floorChanges).hasSize(1);
-        assertThat(floorChanges.getFirst().meta().fromFloor()).isEqualTo(1);
-        assertThat(floorChanges.getFirst().meta().toFloor()).isEqualTo(5);
+        assertThat(floorChanges.getFirst().meta().fromFloor()).isEqualTo("1");
+        assertThat(floorChanges.getFirst().meta().toFloor()).isEqualTo("5");
     }
 
     @Test

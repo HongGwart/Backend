@@ -63,6 +63,9 @@ public record RouteResult(
     }
 
     /** {@code indoor}는 저장되지 않는 파생 필드 — 자신에서 출발하는 간선의 실내 여부다(ROUTING.md §5). */
-    public record PolylinePoint(double lat, double lng, int floor, boolean indoor) {
+    public record PolylinePoint(double lat, double lng, String floor, int floorOrder, boolean indoor) {
+        public PolylinePoint(double lat, double lng, int floor, boolean indoor) {
+            this(lat, lng, Integer.toString(floor), floor, indoor);
+        }
     }
 }

@@ -113,7 +113,7 @@ public class RouteService {
         for (int i = 0; i < nodePath.size(); i++) {
             GraphNode node = graph.node(nodePath.get(i));
             polyline.add(new RouteResult.PolylinePoint(
-                    node.lat(), node.lng(), node.floor(), indoorFlags.get(i)));
+                    node.lat(), node.lng(), node.floor(), node.floorOrder(), indoorFlags.get(i)));
         }
 
         List<RouteStep> steps = StepExtractor.extract(graph, nodePath, edgePath);

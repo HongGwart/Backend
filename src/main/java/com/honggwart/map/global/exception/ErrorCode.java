@@ -15,6 +15,11 @@ public enum ErrorCode {
     // 공통
     INTERNAL_ERROR(INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다"),
     INVALID_PARAMETER(BAD_REQUEST, "요청 값이 올바르지 않습니다"),
+    UNAUTHORIZED(org.springframework.http.HttpStatus.UNAUTHORIZED, "관리자 API 키가 올바르지 않습니다"),
+    LAYER_NOT_FOUND(NOT_FOUND, "레이어를 찾을 수 없습니다"),
+    LAYER_CONFLICT(CONFLICT, "레이어가 다른 작업자에 의해 변경되었습니다"),
+    LAYER_VALIDATION(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "GeoJSON을 저장할 수 없습니다"),
+    MANAGED_BY_LAYER(CONFLICT, "레이어가 관리하는 리소스는 레이어 스냅샷 API로 수정해야 합니다"),
 
     // Node
     NODE_NOT_FOUND(NOT_FOUND, "노드를 찾을 수 없습니다"),

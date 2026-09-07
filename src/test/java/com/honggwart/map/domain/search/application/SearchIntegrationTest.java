@@ -136,7 +136,8 @@ class SearchIntegrationTest extends IntegrationTest {
 
         assertThat(detail.nodeType()).isEqualTo("POI");
         assertThat(detail.displayName()).isEqualTo("공학관 501호");
-        assertThat(detail.floor()).isEqualTo(5);
+        assertThat(detail.floor()).isEqualTo("5");
+        assertThat(detail.floorOrder()).isEqualTo(5);
         assertThat(detail.roomNumber()).isEqualTo("501");
         assertThat(detail.parent()).isNotNull();
         assertThat(detail.parent().nodeId()).isEqualTo(공학관);

@@ -64,9 +64,11 @@ public class AdminNodeService {
      * 남아 있는지"가 호출자마다 다르게 해석된다.
      */
     @Transactional
-    public Node saveNode(Long id, String name, double lat, double lng, int floor,
+    public Node saveNode(Long id, String name, double lat, double lng, String floor, int floorOrder,
                          Long parentNodeId, NodeType nodeType, boolean searchable,
                          String roomNumber, Map<String, Object> properties) {
+        if (id != null) nodeRepository.findById(id).filter(existing -> existing.getLayer() != null)
+                .ifPresent(existing -> { throw new CustomException(ErrorCode.MANAGED_BY_LAYER); });
         Node parent = parentNodeId == null ? null : nodeRepository.findById(parentNodeId)
                 .orElseThrow(() -> new CustomException(
                         ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + parentNodeId));
@@ -74,7 +76,7 @@ public class AdminNodeService {
         Node node = Node.builder()
                 .id(id)
                 .name(name)
-                .lat(lat).lng(lng).floor(floor)
+                .lat(lat).lng(lng).floor(floor).floorOrder(floorOrder)
                 .parentNode(parent)
                 .nodeType(nodeType)
                 .searchable(searchable)
@@ -89,6 +91,7 @@ public class AdminNodeService {
         Node node = nodeRepository.findById(nodeId)
                 .orElseThrow(() -> new CustomException(
                         ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + nodeId));
+        if (node.getLayer() != null) throw new CustomException(ErrorCode.MANAGED_BY_LAYER);
         nodeRepository.delete(node);
         eventPublisher.publishEvent(new NodeDeletedEvent(nodeId));
         eventPublisher.publishEvent(new GraphChangedEvent());

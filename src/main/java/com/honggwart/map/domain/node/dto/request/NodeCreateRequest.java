@@ -22,15 +22,22 @@ public record NodeCreateRequest(
         String name,
         @NotNull(message = "lat은 필수입니다") Double lat,
         @NotNull(message = "lng은 필수입니다") Double lng,
-        Integer floor,
+        Object floor,
+        Integer floorOrder,
         Long parentNodeId,
         @NotNull(message = "nodeType은 필수입니다") NodeType nodeType,
         Boolean searchable,
         String roomNumber,
         Map<String, Object> properties
 ) {
-    public int floorOrDefault() {
-        return floor == null ? 0 : floor;
+    public String floorOrDefault() {
+        return floor == null ? "0" : floor.toString().trim();
+    }
+
+    public int floorOrderOrDefault() {
+        if (floorOrder != null) return floorOrder;
+        try { return Integer.parseInt(floorOrDefault()); }
+        catch (NumberFormatException ignored) { return 0; }
     }
 
     public boolean searchableOrDefault() {

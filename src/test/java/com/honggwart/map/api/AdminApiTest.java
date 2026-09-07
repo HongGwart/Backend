@@ -155,7 +155,8 @@ class AdminApiTest extends IntegrationTest {
 
             mockMvc.perform(get("/api/nodes/{id}", nodeId))
                     .andExpect(jsonPath("$.displayName").value("수정후"))
-                    .andExpect(jsonPath("$.floor").value(2));
+                    .andExpect(jsonPath("$.floor").value("2"))
+                    .andExpect(jsonPath("$.floorOrder").value(2));
         }
 
         @Test

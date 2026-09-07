@@ -119,7 +119,8 @@ class ApiContractTest extends IntegrationTest {
                     .andExpect(jsonPath("$.nodeId").value(공학관_501호))
                     .andExpect(jsonPath("$.nodeType").value("POI"))
                     .andExpect(jsonPath("$.displayName").value("공학관 501호"))
-                    .andExpect(jsonPath("$.floor").value(5))
+                    .andExpect(jsonPath("$.floor").value("5"))
+                    .andExpect(jsonPath("$.floorOrder").value(5))
                     .andExpect(jsonPath("$.roomNumber").value("501"))
                     .andExpect(jsonPath("$.parent.nodeId").value(공학관))
                     .andExpect(jsonPath("$.facility").doesNotExist());
