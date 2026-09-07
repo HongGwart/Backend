@@ -1,0 +1,47 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: honggwart-postgres
+    environment:
+      POSTGRES_DB: honggwart
+      POSTGRES_USER: honggwart
+      POSTGRES_PASSWORD: honggwart
+    ports:
+      - "5432:5432"
+    volumes:
+      - honggwart-pgdata:/var/lib/postgresql/data   # ← 영속성 핵심
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U honggwart -d honggwart"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # 순정 이미지가 아니라 커스텀 이미지를 쓴다.
+  # SEARCH.md §2의 analyzer가 analysis-nori·analysis-icu 플러그인을 요구하기 때문 —
+  # 자세한 이유는 docker/elasticsearch/Dockerfile 주석 참조.
+  # 문서가 적은 8.13.0이 아니라 9.2.8인 이유(Spring Boot 4.0.6과 공존 불가)도 같은 주석에 있다.
+  # image 태그를 명시해 Testcontainers가 같은 이미지를 재사용한다.
+  elasticsearch:
+    build:
+      context: ./docker/elasticsearch
+    image: honggwart/elasticsearch-nori:9.2.8
+    container_name: honggwart-elasticsearch
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports:
+      - "9200:9200"
+    volumes:
+      - honggwart-esdata:/usr/share/elasticsearch/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  honggwart-pgdata:
+  honggwart-esdata:

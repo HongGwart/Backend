@@ -88,17 +88,16 @@ spring:
 
 ### 4. Flyway V1__init.sql
 
-[DATA_MODEL.md](DATA_MODEL.md)의 §1 (Place/PlaceAlias/PlaceEntrance)과 §2 (Node/Edge) 스키마를 그대로 옮긴다.
+[DATA_MODEL.md](DATA_MODEL.md)의 §1 (Node/NodeAlias)과 §2 (Edge/Facility) 스키마를 그대로 옮긴다.
 
 **참고**: DDL 정의의 단일 출처는 [DATA_MODEL.md](DATA_MODEL.md)이다. 이 파일은 V1 SQL이 그곳의 DDL을 복사해서 사용한다는 사실만 명시한다(DDL 자체를 두 곳에 중복 정의하지 않는다).
 
 테이블 간 참조 순서 때문에 다음 순서로 작성해야 한다.
 
-1. `place` (parent_place_id self-FK 포함)
-2. `node` (place_id → place.id FK 포함)
-3. `edge` (from/to_node_id → node.id FK)
-4. `place_alias` (place_id → place.id FK)
-5. `place_entrance` (place_id → place.id, node_id → node.id FK)
+1. `node` (parent_node_id self-FK 포함)
+2. `edge` (from/to_node_id → node.id FK)
+3. `node_alias` (node_id → node.id FK)
+4. `facility` (node_id → node.id FK)
 
 ## 검증 (Verification)
 
