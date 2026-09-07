@@ -10,3 +10,7 @@ spring:
 logging:
   level:
     com.honggwart.map.domain.*.api.*: info
+
+honggwart:
+  admin:
+    api-key: ${HONGGWART_ADMIN_API_KEY}
