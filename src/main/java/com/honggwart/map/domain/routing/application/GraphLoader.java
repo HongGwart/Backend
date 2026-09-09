@@ -64,6 +64,7 @@ public class GraphLoader {
                 node.getLat(),
                 node.getLng(),
                 node.getFloor(),
+                node.getFloorOrder(),
                 node.getNodeType(),
                 node.getName(),
                 node.getDisplayName(),

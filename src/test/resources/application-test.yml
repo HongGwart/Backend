@@ -10,3 +10,7 @@ spring:
   jpa:
     hibernate:
       ddl-auto: validate
+  flyway:
+    placeholders:
+      # 기존 통합 테스트가 검증하는 캠퍼스 그래프는 테스트 fixture로만 유지한다.
+      remove_seed_data: false

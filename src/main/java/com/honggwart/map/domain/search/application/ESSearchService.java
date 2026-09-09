@@ -126,6 +126,7 @@ public class ESSearchService implements SearchService {
                 node.getNodeType().name(),
                 node.getDisplayName(),
                 node.getFloor(),
+                node.getFloorOrder(),
                 node.getRoomNumber(),
                 parentSummary,
                 entrances,

@@ -12,6 +12,9 @@ public interface EdgeRepository extends JpaRepository<Edge, Long> {
     List<Edge> findAllByFromNodeId(Long fromNodeId);
 
     List<Edge> findAllByToNodeId(Long toNodeId);
+    List<Edge> findAllByLayerIdOrderByEditorFeatureIdAscEditorSegmentIndexAsc(Long layerId);
+    void deleteAllByLayerId(Long layerId);
+    boolean existsByFromNodeIdOrToNodeId(Long fromNodeId, Long toNodeId);
 
     /**
      * 그래프 적재용 일괄 조회.

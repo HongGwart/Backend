@@ -92,8 +92,8 @@ class SeedStepExtractionTest extends IntegrationTest {
         List<RouteStep> floorChanges = steps.stream()
                 .filter(step -> step.type() == StepType.FLOOR_CHANGE).toList();
         assertThat(floorChanges).hasSize(1);
-        assertThat(floorChanges.getFirst().meta().fromFloor()).isEqualTo(1);
-        assertThat(floorChanges.getFirst().meta().toFloor()).isEqualTo(5);
+        assertThat(floorChanges.getFirst().meta().fromFloor()).isEqualTo("1");
+        assertThat(floorChanges.getFirst().meta().toFloor()).isEqualTo("5");
         assertThat(floorChanges.getFirst().meta().transport()).isEqualTo(EdgeType.STAIR);
         assertThat(floorChanges.getFirst().instruction()).isEqualTo("계단으로 5층까지 올라가세요");
     }

@@ -28,6 +28,8 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import java.util.UUID;
+import com.honggwart.map.domain.layer.domain.MapLayer;
 
 /**
  * 검색과 라우팅의 <b>단일 단위</b> (DATA_MODEL.md §1).
@@ -67,9 +69,20 @@ public class Node extends BaseEntity {
     @Column(name = "lng", nullable = false)
     private double lng;
 
-    /** 실외는 0. 건물 1층 실내와 지상 출입구는 1 (V2__seed.sql §0-2). */
-    @Column(name = "floor", nullable = false)
-    private int floor;
+    /** 층 표시/식별 코드. 숫자뿐 아니라 B1, L 같은 캠퍼스 표기를 보존한다. */
+    @Column(name = "floor", nullable = false, length = 20)
+    private String floor;
+
+    /** 라우팅 안내에서 위/아래 및 정렬을 판정하는 수치 순서. */
+    @Column(name = "floor_order", nullable = false)
+    private int floorOrder;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "layer_id")
+    private MapLayer layer;
+
+    @Column(name = "editor_id")
+    private UUID editorId;
 
     /**
      * 상징 노드 포함 관계 (공학관 ⊃ 정문·T501…).
@@ -118,6 +131,7 @@ public class Node extends BaseEntity {
     @PrePersist
     @PreUpdate
     void deriveDisplayName() {
+        if (floor == null || floor.isBlank()) floor = "0";
         if (roomNumber != null && parentNode != null && parentNode.getName() != null) {
             this.displayName = parentNode.getName() + " " + roomNumber + "호";
         } else {
@@ -128,5 +142,20 @@ public class Node extends BaseEntity {
     /** 그래프에 적재 가능한가. SYMBOLIC은 지나갈 수 있는 지점이 아니다(ROUTING.md §3). */
     public boolean isTraversable() {
         return nodeType != NodeType.SYMBOLIC;
+    }
+
+    /** 이전 정수 기반 fixture/source 호환. */
+    public static class NodeBuilder {
+        private String floor;
+        private int floorOrder;
+        public NodeBuilder floor(String value) {
+            this.floor = value;
+            return this;
+        }
+        public NodeBuilder floor(int value) {
+            this.floor = Integer.toString(value);
+            this.floorOrder = value;
+            return this;
+        }
     }
 }

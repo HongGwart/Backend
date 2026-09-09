@@ -78,9 +78,9 @@ public record RouteResponse(List<RouteDto> routes) {
         }
     }
 
-    public record PolylinePointDto(double lat, double lng, int floor, boolean indoor) {
+    public record PolylinePointDto(double lat, double lng, String floor, int floorOrder, boolean indoor) {
         static PolylinePointDto from(RouteResult.PolylinePoint point) {
-            return new PolylinePointDto(point.lat(), point.lng(), point.floor(), point.indoor());
+            return new PolylinePointDto(point.lat(), point.lng(), point.floor(), point.floorOrder(), point.indoor());
         }
     }
 
@@ -116,9 +116,10 @@ public record RouteResponse(List<RouteDto> routes) {
                     step.durationSeconds(),
                     List.of(step.polylineRange().start(), step.polylineRange().end()),
                     new ContextDto(step.context().indoor(), step.context().buildingNodeId(),
-                            step.context().buildingName(), step.context().floor()),
+                            step.context().buildingName(), step.context().floor(), step.context().floorOrder()),
                     step.meta() == null ? null : new FloorChangeMetaDto(
-                            step.meta().fromFloor(), step.meta().toFloor(), step.meta().transport().name()),
+                            step.meta().fromFloor(), step.meta().toFloor(),
+                            step.meta().fromFloorOrder(), step.meta().toFloorOrder(), step.meta().transport().name()),
                     step.road(),
                     step.landmark() == null ? null : new LandmarkDto(
                             step.landmark().nodeId(), step.landmark().name(),
@@ -126,10 +127,11 @@ public record RouteResponse(List<RouteDto> routes) {
         }
     }
 
-    public record ContextDto(boolean indoor, Long buildingNodeId, String buildingName, Integer floor) {
+    public record ContextDto(boolean indoor, Long buildingNodeId, String buildingName, String floor, int floorOrder) {
     }
 
-    public record FloorChangeMetaDto(int fromFloor, int toFloor, String transport) {
+    public record FloorChangeMetaDto(String fromFloor, String toFloor,
+                                     int fromFloorOrder, int toFloorOrder, String transport) {
     }
 
     public record LandmarkDto(Long nodeId, String name, double lat, double lng) {

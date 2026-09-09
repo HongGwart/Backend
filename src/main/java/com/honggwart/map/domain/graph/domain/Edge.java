@@ -27,6 +27,8 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import java.util.UUID;
+import com.honggwart.map.domain.layer.domain.MapLayer;
 
 /**
  * 캠퍼스 그래프의 간선 (DATA_MODEL.md §2).
@@ -75,6 +77,19 @@ public class Edge extends BaseEntity {
 
     @Column(name = "bidirectional", nullable = false)
     private boolean bidirectional;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "layer_id")
+    private MapLayer layer;
+
+    @Column(name = "editor_id")
+    private UUID editorId;
+
+    @Column(name = "editor_feature_id")
+    private UUID editorFeatureId;
+
+    @Column(name = "editor_segment_index")
+    private Integer editorSegmentIndex;
 
     /** roadName/corridorName/crosswalk 등. transport는 {@link #edgeType}에서 도출하므로 여기 두지 않는다. */
     @JdbcTypeCode(SqlTypes.JSON)

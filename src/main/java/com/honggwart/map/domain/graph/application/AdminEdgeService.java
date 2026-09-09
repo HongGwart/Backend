@@ -44,6 +44,8 @@ public class AdminEdgeService {
     public Edge saveEdge(Long id, long fromNodeId, long toNodeId, double weight,
                          EdgeType edgeType, boolean indoor, boolean bidirectional,
                          Map<String, Object> properties) {
+        if (id != null) edgeRepository.findById(id).filter(existing -> existing.getLayer() != null)
+                .ifPresent(existing -> { throw new CustomException(ErrorCode.MANAGED_BY_LAYER); });
         Node fromNode = nodeRepository.findById(fromNodeId)
                 .orElseThrow(() -> new CustomException(
                         ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + fromNodeId));
@@ -70,6 +72,8 @@ public class AdminEdgeService {
 
     @Transactional
     public void deleteEdge(long edgeId) {
+        edgeRepository.findById(edgeId).filter(existing -> existing.getLayer() != null)
+                .ifPresent(existing -> { throw new CustomException(ErrorCode.MANAGED_BY_LAYER); });
         edgeRepository.deleteById(edgeId);
         eventPublisher.publishEvent(new GraphChangedEvent());
     }

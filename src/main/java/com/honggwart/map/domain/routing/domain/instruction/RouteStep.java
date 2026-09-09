@@ -44,12 +44,21 @@ public record RouteStep(
             boolean indoor,
             Long buildingNodeId,
             String buildingName,
-            Integer floor
+            String floor,
+            int floorOrder
     ) {
+        public StepContext(boolean indoor, Long buildingNodeId, String buildingName, Integer floor) {
+            this(indoor, buildingNodeId, buildingName,
+                    floor == null ? null : floor.toString(), floor == null ? 0 : floor);
+        }
     }
 
     /** FLOOR_CHANGE 전용 메타. {@code transport}는 해당 구간 간선의 {@code edge_type}에서 도출한다. */
-    public record FloorChangeMeta(int fromFloor, int toFloor, EdgeType transport) {
+    public record FloorChangeMeta(String fromFloor, String toFloor,
+                                  int fromFloorOrder, int toFloorOrder, EdgeType transport) {
+        public FloorChangeMeta(int fromFloor, int toFloor, EdgeType transport) {
+            this(Integer.toString(fromFloor), Integer.toString(toFloor), fromFloor, toFloor, transport);
+        }
     }
 
     /** step이 참조하는 랜드마크 POI. */

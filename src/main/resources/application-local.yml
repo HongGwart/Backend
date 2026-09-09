@@ -10,6 +10,10 @@ spring:
       hibernate:
         format_sql: ${FORMAT_SQL:true}
 
+honggwart:
+  admin:
+    api-key: ${HONGGWART_ADMIN_API_KEY:dev-only-change-me}
+
 logging:
   level:
     com.honggwart.map.domain.*.api.*: ${LOG_LEVEL_API:debug}

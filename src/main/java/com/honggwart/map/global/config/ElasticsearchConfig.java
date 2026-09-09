@@ -38,30 +38,19 @@ public class ElasticsearchConfig implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         createIndexIfAbsent();
-        reindexIfEmpty();
+        reconcileIndexWithDatabase();
     }
 
     /**
-     * 색인이 비어 있으면 DB로부터 다시 채운다.
+     * DB를 진실의 원천으로 삼아 기동 시 검색 색인을 맞춘다.
      *
-     * <p>ES는 <b>파생 저장소</b>라 원천(PostgreSQL)으로부터 언제든 복원 가능해야 한다. 특히 시드는
-     * Flyway가 DB에 직접 넣으므로 색인 이벤트가 발생하지 않는다 — 이 복구가 없으면 새 ES 볼륨으로
-     * 기동했을 때 <b>오류 없이 검색 결과만 비는</b> 상태가 된다.
-     *
-     * <p>비어 있을 때만 수행하므로 재기동 비용은 없다. 색인이 남아 있는데 내용이 낡은 경우는
-     * 관리자 API의 전체 재색인으로 처리한다(API.md §3).
+     * <p>ES는 <b>파생 저장소</b>다. Flyway처럼 애플리케이션 이벤트를 거치지 않는 DB 변경 뒤에도
+     * 삭제된 문서가 ES에 남지 않도록 전체 내용을 교체한다. 캠퍼스 규모에서는 기동 시 한 번의
+     * 전체 재색인 비용보다 RDB와 검색 결과가 어긋나지 않는 것이 더 중요하다.
      */
-    private void reindexIfEmpty() {
-        long documentCount = elasticsearchOperations.count(
-                org.springframework.data.elasticsearch.client.elc.NativeQuery.builder()
-                        .withQuery(query -> query.matchAll(match -> match))
-                        .build(),
-                NodeDocument.class);
-        if (documentCount > 0) {
-            return;
-        }
+    private void reconcileIndexWithDatabase() {
         int indexed = nodeIndexer.reindexAll();
-        log.info("색인이 비어 있어 DB로부터 {}건을 재색인했습니다", indexed);
+        log.info("Elasticsearch 색인을 DB 기준으로 동기화했습니다: {}건", indexed);
     }
 
     /** 인덱스가 없으면 settings·mappings와 함께 생성한다. 이미 있으면 아무것도 하지 않는다. */

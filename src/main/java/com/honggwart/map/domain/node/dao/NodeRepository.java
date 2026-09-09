@@ -7,6 +7,8 @@ import org.springframework.data.jpa.repository.Query;
 
 import com.honggwart.map.domain.node.domain.Node;
 import com.honggwart.map.domain.node.domain.NodeType;
+import java.util.Optional;
+import java.util.UUID;
 
 public interface NodeRepository extends JpaRepository<Node, Long> {
 
@@ -24,6 +26,19 @@ public interface NodeRepository extends JpaRepository<Node, Long> {
 
     /** 상징 노드 목록. 그래프 적재 시 이름 해석용 메타데이터로만 쓴다(통행 대상 아님). */
     List<Node> findAllByNodeType(NodeType nodeType);
+
+    List<Node> findAllByLayerIdOrderById(Long layerId);
+    Optional<Node> findByLayerIdAndEditorId(Long layerId, UUID editorId);
+    Optional<Node> findFirstByNodeTypeAndNameIgnoreCase(NodeType nodeType, String name);
+    @Query(value = """
+            select distinct n.* from node n left join node_alias a on a.node_id=n.id
+             where n.node_type='SYMBOLIC' and (
+               lower(n.name)=lower(:key) or lower(coalesce(a.alias,''))=lower(:key)
+               or lower(coalesce(n.properties->>'buildingCode',''))=lower(:key))
+             limit 1
+            """, nativeQuery = true)
+    Optional<Node> findSymbolicBuilding(String key);
+    List<Node> findAllByParentNodeIdAndFloor(Long parentNodeId, String floor);
 
     /** 그래프 적재용 — SYMBOLIC은 제외한다(ROUTING.md §3의 0비용 관통 방지). */
     @Query("select n from Node n where n.nodeType <> com.honggwart.map.domain.node.domain.NodeType.SYMBOLIC")
