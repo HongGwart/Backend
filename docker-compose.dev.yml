@@ -1,0 +1,60 @@
+# 배포 전 CloudWatch의 아래 server/elasticsearch 로그 그룹을 서울 리전에 생성한다.
+# 로그 보존 기간: 30일. EC2 역할에 logs:CreateLogStream, logs:PutLogEvents,
+# logs:DescribeLogStreams 권한을 해당 로그 그룹에 부여한다. 그룹 자동 생성은 사용하지 않는다.
+# Supabase 연결은 서버 .env의 POSTGRESQL_HOST/PORT/DATABASE/USER/PASSWORD로 주입한다.
+# TLS 연결을 위해 POSTGRESQL_SSL_MODE=require로 설정한다.
+# 관리자 인증 키도 .env의 HONGGWART_ADMIN_API_KEY로 주입한다.
+services:
+  server:
+    image: ${IMAGE_REFERENCE:?IMAGE_REFERENCE is required}
+    restart: always
+    ports:
+      - "8081:8080"
+    env_file:
+      - .env
+    environment:
+      TZ: Asia/Seoul
+      SPRING_PROFILES_ACTIVE: dev
+      SPRING_OUTPUT_ANSI_ENABLED: never
+      ELASTICSEARCH_URIS: http://elasticsearch:9200
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ap-northeast-2
+        awslogs-group: /honggwart/dev/server
+        awslogs-multiline-pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}'
+        tag: "{{.Name}}"
+
+  # EC2 호스트의 vm.max_map_count를 1048576으로 설정한다.
+  elasticsearch:
+    build:
+      context: ./docker/elasticsearch
+    image: honggwart/elasticsearch-nori:9.2.8
+    restart: always
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s'
+          | grep -q '"timed_out":false'
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ap-northeast-2
+        awslogs-group: /honggwart/dev/elasticsearch
+        tag: "{{.Name}}"
+
+volumes:
+  esdata:

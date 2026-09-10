@@ -29,3 +29,12 @@ spring:
 logging:
   level:
     com.honggwart.map.domain.*.api.*: info
+
+springdoc:
+  default-produces-media-type: application/json
+  paths-to-match: /api/**
+  override-with-generic-response: false
+  swagger-ui:
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: method

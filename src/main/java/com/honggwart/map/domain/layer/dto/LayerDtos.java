@@ -1,5 +1,6 @@
 package com.honggwart.map.domain.layer.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -16,22 +17,22 @@ public final class LayerDtos {
             @NotBlank @Size(max=20) String floor,
             @NotNull Integer floorOrder) {}
 
-    public record RenameRequest(@NotBlank @Size(max=120) String name, long expectedRevision) {}
+    public record RenameRequest(@NotBlank @Size(max=120) String name, @Schema(description = "조회한 최신 revision. 불일치 시 409 충돌 응답") long expectedRevision) {}
     public record CopyRequest(@NotBlank @Size(max=120) String name,
                               @NotBlank @Size(max=40) String buildingCode,
                               @NotBlank @Size(max=200) String buildingName,
                               @NotBlank @Size(max=20) String floor,
                               @NotNull Integer floorOrder,
-                              long expectedRevision) {}
-    public record DeleteRequest(@NotBlank String confirmationName, long expectedRevision) {}
+                              @Schema(description = "조회한 최신 revision. 불일치 시 409 충돌 응답") long expectedRevision) {}
+    public record DeleteRequest(@NotBlank String confirmationName, @Schema(description = "조회한 최신 revision. 불일치 시 409 충돌 응답") long expectedRevision) {}
 
     public record Summary(long id, String name, long buildingNodeId, String buildingCode,
                           String buildingName, String floor, int floorOrder, long revision,
                           LocalDateTime updatedAt) {}
 
-    public record SnapshotRequest(long expectedRevision, Map<String,Object> geojson,
+    public record SnapshotRequest(@Schema(description = "조회한 최신 revision. 불일치 시 409 충돌 응답") long expectedRevision, @Schema(description = "GeoJSON FeatureCollection") Map<String,Object> geojson,
                                   List<ImageTransform> images) {}
-    public record Snapshot(long layerId, long revision, Map<String,Object> geojson,
+    public record Snapshot(long layerId, long revision, @Schema(description = "GeoJSON FeatureCollection") Map<String,Object> geojson,
                            List<ImageMeta> images) {}
 
     public record ImageTransform(UUID id, double opacity, double scale, double rotation,
