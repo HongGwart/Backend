@@ -8,6 +8,6 @@ spring:
       on-profile: "datasource"
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: jdbc:postgresql://${POSTGRESQL_HOST:localhost}:${POSTGRESQL_PORT:5432}/${POSTGRESQL_DATABASE:honggwart}
+    url: jdbc:postgresql://${POSTGRESQL_HOST:localhost}:${POSTGRESQL_PORT:5432}/${POSTGRESQL_DATABASE:honggwart}?sslmode=${POSTGRESQL_SSL_MODE:prefer}
     username: ${POSTGRESQL_USER:honggwart}
     password: ${POSTGRESQL_PASSWORD:honggwart}

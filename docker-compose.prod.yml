@@ -1,8 +1,8 @@
 # 배포 전 CloudWatch의 아래 server/elasticsearch 로그 그룹을 서울 리전에 생성한다.
 # 로그 보존 기간: 90일. EC2 역할에 logs:CreateLogStream, logs:PutLogEvents,
 # logs:DescribeLogStreams 권한을 해당 로그 그룹에 부여한다. 그룹 자동 생성은 사용하지 않는다.
-# Supabase 연결은 서버 .env의 SPRING_DATASOURCE_URL / SPRING_DATASOURCE_USERNAME /
-# SPRING_DATASOURCE_PASSWORD로 주입한다. URL에 TLS 옵션(sslmode=require)을 포함한다.
+# Supabase 연결은 서버 .env의 POSTGRESQL_HOST/PORT/DATABASE/USER/PASSWORD로 주입한다.
+# TLS 연결을 위해 POSTGRESQL_SSL_MODE=require로 설정한다.
 # 관리자 인증 키도 .env의 HONGGWART_ADMIN_API_KEY로 주입한다.
 services:
   server:
