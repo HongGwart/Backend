@@ -17,6 +17,8 @@ import com.honggwart.map.global.exception.ErrorCode;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.security.MessageDigest;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.springframework.context.ApplicationEventPublisher;
@@ -224,13 +226,19 @@ public class GraphTransferService {
         state.put("nodes", endpoints.stream().map(n -> Arrays.asList(n.getId(), owner(n.getLayer()),
                 n.getEditorId(), n.getParentNode() == null ? null : n.getParentNode().getId(), n.getFloor(),
                 n.getFloorOrder(), n.getLng(), n.getLat(), n.getName(), n.getNodeType(), n.isSearchable(),
-                n.getRoomNumber(), canonical(n.getProperties()), n.getUpdatedAt())).toList());
+                n.getRoomNumber(), canonical(n.getProperties()), persistedTimestamp(n.getUpdatedAt()))).toList());
         state.put("edges", selectedEdges.stream().map(e -> Arrays.asList(e.getId(), owner(e.getLayer()),
                 e.getFromNode().getId(), e.getToNode().getId(), e.getEditorFeatureId(), e.getEditorSegmentIndex(),
                 e.getWeight(), e.getWeightMode(), e.getEdgeType(), e.isIndoor(), e.isBidirectional(),
-                canonical(e.getProperties()), e.getUpdatedAt())).toList());
+                canonical(e.getProperties()), persistedTimestamp(e.getUpdatedAt()))).toList());
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(json.writeValueAsBytes(state))); }
         catch (Exception e) { throw new IllegalStateException("이전 미리보기 서명을 만들 수 없습니다.", e); }
+    }
+
+    private LocalDateTime persistedTimestamp(LocalDateTime value) {
+        // PostgreSQL/JDBC rounds TIMESTAMP to microseconds. Match that precision before
+        // hashing so refreshing a nanosecond audit time cannot invalidate an unchanged preview.
+        return value == null ? null : value.plusNanos(500).truncatedTo(ChronoUnit.MICROS);
     }
 
     private Object canonical(Object value) {
