@@ -14,9 +14,15 @@ import com.honggwart.map.global.exception.CustomException;
 import com.honggwart.map.global.exception.ErrorCode;
 import com.honggwart.map.helper.IntegrationTest;
 import jakarta.persistence.EntityManager;
+import java.time.LocalDateTime;
 import java.util.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.auditing.AuditingHandler;
+import org.springframework.data.auditing.DateTimeProvider;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
@@ -26,6 +32,42 @@ class GraphTransferServiceTest extends IntegrationTest {
     @Autowired EdgeRepository edges;
     @Autowired MapLayerRepository layers;
     @Autowired EntityManager em;
+    @Autowired AuditingHandler auditing;
+
+    @ParameterizedTest
+    @CsvSource({
+            "2026-09-29T23:59:59.123456499, 2026-09-29T23:59:59.123456",
+            "2026-09-29T23:59:59.123456500, 2026-09-29T23:59:59.123457",
+            "2026-09-29T23:59:59.999999500, 2026-09-30T00:00:00"
+    })
+    void unchangedPreviewSurvivesDatabaseTimestampRounding(LocalDateTime clockTime, LocalDateTime persistedTime) {
+        DateTimeProvider original = (DateTimeProvider) ReflectionTestUtils.getField(auditing, "dateTimeProvider");
+        auditing.setDateTimeProvider(() -> Optional.of(clockTime));
+        try {
+            Fixture f = fixture();
+            Node a = point(null, null, "야외1", 0);
+            Node b = point(null, null, "야외2", 1);
+            Edge ab = edge(null, a, b, null, 0);
+            em.flush();
+            // Linux clocks can retain nanoseconds here, before execute refreshes from PostgreSQL.
+            assertThat(a.getUpdatedAt()).isEqualTo(clockTime);
+            assertThat(ab.getUpdatedAt()).isEqualTo(clockTime);
+            Preview preview = service.preview(request(f.target, List.of(a.getId(), b.getId()), List.of()));
+
+            service.execute(confirm(preview, preview.nodeIds(), List.of()));
+            em.flush(); em.clear();
+
+            Node moved = nodes.findById(a.getId()).orElseThrow();
+            Edge movedEdge = edges.findById(ab.getId()).orElseThrow();
+            assertThat(moved.getUpdatedAt()).isEqualTo(persistedTime);
+            assertThat(movedEdge.getUpdatedAt()).isEqualTo(persistedTime);
+            assertThat(moved.getLayer().getId()).isEqualTo(f.target.getId());
+            assertThat(movedEdge.getLayer().getId()).isEqualTo(f.target.getId());
+            assertThat(movedEdge.getWeight()).isEqualTo(7.5);
+        } finally {
+            auditing.setDateTimeProvider(original);
+        }
+    }
 
     @Test
     void movingIntermediateNodePreservesIdsAliasesFacilitiesAndManualCosts() {
@@ -99,6 +141,33 @@ class GraphTransferServiceTest extends IntegrationTest {
         assertThat(b.getLayer()).isNull();
         assertThat(ab.getLayer()).isNull();
         assertThat(f.target.getRevision()).isZero();
+    }
+
+    @Test
+    void changedThenRestoredUnassignedDataStillInvalidatesPreview() {
+        DateTimeProvider original = (DateTimeProvider) ReflectionTestUtils.getField(auditing, "dateTimeProvider");
+        LocalDateTime clockTime = LocalDateTime.of(2026, 9, 29, 12, 0);
+        auditing.setDateTimeProvider(() -> Optional.of(clockTime));
+        try {
+            Fixture f = fixture();
+            Node a = point(null, null, "야외1", 0);
+            Node b = point(null, null, "야외2", 1);
+            Edge ab = edge(null, a, b, null, 0);
+            em.flush();
+            Preview preview = service.preview(request(f.target, List.of(a.getId(), b.getId()), List.of()));
+            auditing.setDateTimeProvider(() -> Optional.of(clockTime.plusSeconds(1)));
+            ab.setWeight(15); em.flush();
+            ab.setWeight(7.5); em.flush();
+
+            assertThatThrownBy(() -> service.execute(confirm(preview, preview.nodeIds(), List.of())))
+                    .isInstanceOfSatisfying(CustomException.class, e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.LAYER_CONFLICT));
+            assertThat(a.getLayer()).isNull();
+            assertThat(b.getLayer()).isNull();
+            assertThat(ab.getLayer()).isNull();
+            assertThat(f.target.getRevision()).isZero();
+        } finally {
+            auditing.setDateTimeProvider(original);
+        }
     }
 
     @Test

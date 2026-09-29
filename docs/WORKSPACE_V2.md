@@ -131,3 +131,19 @@ its containers. This launcher cannot select dev/prod profiles or databases.
   original image bytes/alignment/opacity were preserved.
 - The test tab and disposable server were stopped. No production graph was
   migrated, and no production drawing was changed.
+
+### CI timestamp precision regression, 2026-09-29
+
+Linux audit clocks can retain nanoseconds in the persistence context while
+PostgreSQL stores timestamps rounded to microseconds. Transfer preview tokens
+now compare both node and edge audit timestamps at that persisted precision,
+so refreshing unchanged rows does not cause a false conflict. Audit timestamps
+remain part of the token to detect data that was changed and then restored.
+
+Regression tests force nanosecond timestamps independently of the host clock,
+cover rounding down/up and rollover to the next day against PostgreSQL, and
+verify that a stale preview is still rejected after data is changed and restored.
+
+The three timestamp-rounding cases failed before the fix. After the fix,
+`clean build` passed all 237 tests on both macOS ARM64 and Linux ARM64 with
+Temurin 21.0.11 and Gradle 9.4.1, using disposable PostgreSQL/Elasticsearch.
