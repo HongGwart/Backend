@@ -9,8 +9,13 @@ import com.honggwart.map.domain.node.domain.Node;
 import com.honggwart.map.domain.node.domain.NodeType;
 import java.util.Optional;
 import java.util.UUID;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 
 public interface NodeRepository extends JpaRepository<Node, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select n from Node n where n.id = :id")
+    Optional<Node> findLockedById(Long id);
 
     /**
      * 상징 노드의 자식 조회. {@code Node}가 자식 컬렉션을 매핑하지 않으므로

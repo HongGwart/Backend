@@ -10,9 +10,16 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import jakarta.persistence.LockModeType;
 import com.honggwart.map.domain.graph.dao.EdgeRepository;
 import com.honggwart.map.domain.graph.domain.Edge;
 import com.honggwart.map.domain.graph.domain.EdgeType;
+import com.honggwart.map.domain.graph.domain.WeightMode;
+import com.honggwart.map.domain.layer.domain.LayerKind;
+import com.honggwart.map.domain.layer.domain.MapLayerLocation;
+import com.honggwart.map.domain.layer.dao.MapLayerLocationRepository;
 import com.honggwart.map.domain.layer.dao.MapLayerRepository;
 import com.honggwart.map.domain.layer.dao.OverlayImageRepository;
 import com.honggwart.map.domain.layer.domain.MapLayer;
@@ -34,57 +41,86 @@ public class LayerWorkspaceService {
     private static final long MAX_IMAGE_BYTES = 10L * 1024 * 1024;
 
     private final MapLayerRepository layers;
+    private final MapLayerLocationRepository locations;
     private final OverlayImageRepository images;
     private final NodeRepository nodes;
     private final EdgeRepository edges;
     private final ApplicationEventPublisher events;
+    @PersistenceContext private EntityManager entityManager;
 
-    public LayerWorkspaceService(MapLayerRepository layers, OverlayImageRepository images,
+    public LayerWorkspaceService(MapLayerRepository layers, MapLayerLocationRepository locations, OverlayImageRepository images,
                                  NodeRepository nodes, EdgeRepository edges,
                                  ApplicationEventPublisher events) {
-        this.layers = layers; this.images = images; this.nodes = nodes; this.edges = edges; this.events = events;
+        this.layers = layers; this.locations = locations; this.images = images; this.nodes = nodes; this.edges = edges; this.events = events;
     }
 
     @Transactional(readOnly = true)
-    public List<Summary> list() {
-        return layers.findAllByOrderByNameAsc().stream().map(this::summary).toList();
+    public List<Summary> list() { return list(2); }
+
+    @Transactional(readOnly = true)
+    public List<Summary> list(Integer protocolVersion) {
+        return layers.findAllByOrderByNameAsc().stream()
+                .filter(layer -> isV2(protocolVersion) || !requiresV2(layer)).map(this::summary).toList();
     }
 
     @Transactional
     public Summary create(CreateRequest request) {
         if (layers.findByNameIgnoreCase(request.name().trim()).isPresent())
             validation("이미 사용 중인 레이어 이름입니다: " + request.name());
-        Node building = findOrCreateBuilding(request.buildingCode(), request.buildingName());
-        if (layers.existsByBuildingNodeIdAndFloorIgnoreCase(building.getId(), request.floor().trim()))
-            validation("해당 건물과 층의 레이어가 이미 존재합니다.");
-        MapLayer layer = layers.saveAndFlush(MapLayer.builder()
-                .name(request.name().trim()).buildingNode(building)
-                .floor(request.floor().trim()).floorOrder(request.floorOrder()).revision(0).build());
-
-        // Adopt pre-existing, unlayered children on this building/floor once.
-        List<Node> adopted = nodes.findAllByParentNodeIdAndFloor(building.getId(), layer.getFloor()).stream()
-                .filter(n -> n.getLayer() == null).toList();
-        for (Node node : adopted) {
-            node.setLayer(layer); node.setFloorOrder(layer.getFloorOrder());
-            if (node.getEditorId() == null) node.setEditorId(UUID.randomUUID());
+        LayerKind kind = request.kind() == null ? LayerKind.FLOOR_PLAN : request.kind();
+        MapLayer.MapLayerBuilder builder = MapLayer.builder().name(request.name().trim()).kind(kind).revision(0);
+        List<LocationInput> requested = new ArrayList<>();
+        if (kind == LayerKind.FLOOR_PLAN) {
+            validateLocationInput(new LocationInput(request.buildingCode(), request.buildingName(), request.floor(), request.floorOrder()));
+            Node building = findOrCreateBuilding(request.buildingCode(), request.buildingName());
+            if (layers.existsByBuildingNodeIdAndFloorIgnoreCase(building.getId(), request.floor().trim()))
+                validation("해당 건물과 층의 레이어가 이미 존재합니다.");
+            builder.buildingNode(building).floor(request.floor().trim()).floorOrder(request.floorOrder());
+            builder.defaultLocation(locationMap(new NodeLocation(building.getId(), request.floor().trim(), request.floorOrder())));
+            requested.add(new LocationInput(request.buildingCode(), request.buildingName(), request.floor(), request.floorOrder()));
+            if (request.locations() != null) requested.addAll(request.locations());
+        } else {
+            if (request.locations() != null && !request.locations().isEmpty()) validation("공용 경로에는 건물 소속 목록을 등록하지 않습니다.");
+            builder.defaultLocation(locationMap(sharedLocation()));
         }
-        nodes.saveAll(adopted);
-        Set<Long> adoptedIds = adopted.stream().map(Node::getId).collect(Collectors.toSet());
-        for (Edge edge : edges.findAllWithNodes()) {
-            if (edge.getLayer() == null && adoptedIds.contains(edge.getFromNode().getId())
-                    && adoptedIds.contains(edge.getToNode().getId())) {
-                edge.setLayer(layer); edge.setEditorId(UUID.randomUUID());
-                edge.setEditorFeatureId(UUID.randomUUID()); edge.setEditorSegmentIndex(0);
-                edges.save(edge);
-            }
+        MapLayer layer = layers.saveAndFlush(builder.build());
+        registerLocations(layer, requested);
+        if (kind == LayerKind.FLOOR_PLAN) {
+            MapLayerLocation primary = locations.findAllByLayerIdOrderById(layer.getId()).stream()
+                    .filter(l -> l.getBuildingNode().getId().equals(layer.getBuildingNode().getId())
+                            && l.getFloor().equalsIgnoreCase(layer.getFloor())).findFirst().orElseThrow();
+            layer.setFloor(primary.getFloor()); layer.setDefaultLocation(locationMap(nodeLocation(primary)));
         }
-        publish(adopted, List.of());
+        // Adoption is an explicit, previewable operation; creating an editing
+        // workspace must never take ownership of unrelated existing graph data.
         return summary(layer);
+    }
+
+    @Transactional
+    public Summary updateLocations(long id, LocationsRequest request) {
+        MapLayer layer = lock(id, request.expectedRevision());
+        if (layer.getKind() != LayerKind.FLOOR_PLAN) validation("공용 경로의 소속 목록은 비어 있어야 합니다.");
+        if (request.locations() == null || request.locations().isEmpty()) validation("도면에는 소속이 하나 이상 필요합니다.");
+        List<MapLayerLocation> old = locations.findAllByLayerIdOrderById(id);
+        List<MapLayerLocation> next = resolveLocations(layer, request.locations());
+        Set<NodeLocation> allowed = next.stream().map(this::nodeLocation).collect(Collectors.toSet());
+        if (!allowed.contains(defaultLocation(layer))) validation("현재 기본 소속은 제거할 수 없습니다.");
+        for (Node node : nodes.findAllByLayerIdOrderById(id))
+            if (!allowed.contains(nodeLocation(node))) validation("노드가 사용하는 소속은 제거할 수 없습니다.");
+        Set<NodeLocation> retained = new HashSet<>();
+        for (MapLayerLocation existing : old) {
+            if (allowed.contains(nodeLocation(existing))) retained.add(nodeLocation(existing));
+            else locations.delete(existing);
+        }
+        locations.flush();
+        for (MapLayerLocation candidate : next) if (retained.add(nodeLocation(candidate))) locations.save(candidate);
+        locations.flush(); bump(layer); return summary(layer);
     }
 
     @Transactional
     public Summary rename(long id, RenameRequest request) {
         MapLayer layer = lock(id, request.expectedRevision());
+        requireProtocol(layer, request.protocolVersion());
         layers.findByNameIgnoreCase(request.name().trim()).filter(other -> other.getId() != id)
                 .ifPresent(other -> validation("이미 사용 중인 레이어 이름입니다."));
         layer.setName(request.name().trim()); bump(layer);
@@ -94,6 +130,8 @@ public class LayerWorkspaceService {
     @Transactional
     public Summary copy(long sourceId, CopyRequest request) {
         MapLayer source = lock(sourceId, request.expectedRevision());
+        requireProtocol(source, request.protocolVersion());
+        if (requiresV2(source)) validation("복합 도면과 공용 경로는 복사할 수 없습니다. 새 작업 화면을 생성하세요.");
         Summary targetSummary = create(new CreateRequest(request.name(), request.buildingCode(),
                 request.buildingName(), request.floor(), request.floorOrder()));
         MapLayer target = layers.findById(targetSummary.id()).orElseThrow();
@@ -110,7 +148,7 @@ public class LayerWorkspaceService {
             Node from = copied.get(old.getFromNode().getId()), to = copied.get(old.getToNode().getId());
             if (from == null || to == null) continue;
             edges.save(Edge.builder().fromNode(from).toNode(to).weight(old.getWeight())
-                    .edgeType(old.getEdgeType()).indoor(old.isIndoor()).bidirectional(old.isBidirectional())
+                    .edgeType(old.getEdgeType()).weightMode(old.getWeightMode()).indoor(old.isIndoor()).bidirectional(old.isBidirectional())
                     .properties(copyMap(old.getProperties())).layer(target).editorId(UUID.randomUUID())
                     .editorFeatureId(old.getEditorFeatureId() == null ? UUID.randomUUID() : old.getEditorFeatureId())
                     .editorSegmentIndex(old.getEditorSegmentIndex()).build());
@@ -122,135 +160,229 @@ public class LayerWorkspaceService {
     @Transactional
     public void delete(long id, DeleteRequest request) {
         MapLayer layer = lock(id, request.expectedRevision());
+        requireProtocol(layer, request.protocolVersion());
         if (!layer.getName().equals(request.confirmationName())) validation("삭제 확인 이름이 일치하지 않습니다.");
         List<Node> owned = nodes.findAllByLayerIdOrderById(id);
         Set<Long> ownedIds = owned.stream().map(Node::getId).collect(Collectors.toSet());
-        // Cross-layer connections are explicitly part of layer deletion.
-        edges.deleteAll(edges.findAllWithNodes().stream().filter(e ->
-                ownedIds.contains(e.getFromNode().getId()) || ownedIds.contains(e.getToNode().getId())).toList());
+        for (Edge edge : edges.findAllWithNodes()) {
+            if ((ownedIds.contains(edge.getFromNode().getId()) || ownedIds.contains(edge.getToNode().getId()))
+                    && (edge.getLayer() == null || edge.getLayer().getId() != id))
+                validation("다른 작업 화면에서 연결 중인 노드가 있습니다. 연결을 먼저 삭제하세요.");
+        }
+        edges.deleteAllByLayerId(id); edges.flush();
         images.deleteAllByLayerId(id);
-        nodes.deleteAll(owned);
+        nodes.deleteAll(owned); locations.deleteAllByLayerId(id);
         layers.delete(layer);
         for (Long nodeId : ownedIds) events.publishEvent(new NodeDeletedEvent(nodeId));
         events.publishEvent(new GraphChangedEvent());
     }
 
     @Transactional(readOnly = true)
-    public Snapshot snapshot(long id) { return snapshotOf(find(id)); }
+    public Snapshot snapshot(long id) { return snapshot(id, 2); }
+
+    @Transactional(readOnly = true)
+    public Snapshot snapshot(long id, Integer protocolVersion) {
+        MapLayer layer = find(id); requireProtocol(layer, protocolVersion); return snapshotOf(layer);
+    }
 
     @Transactional
     @SuppressWarnings("unchecked")
     public Snapshot saveSnapshot(long id, SnapshotRequest request) {
-        MapLayer layer = lock(id, request.expectedRevision());
+        // Discover dependencies before taking locks; recheck ownership after the
+        // sorted owner/node locks to make transfers race safely with editing.
         Map<String,Object> geojson = request.geojson();
-        if (geojson == null || !"FeatureCollection".equals(geojson.get("type")))
-            validation("GeoJSON type은 FeatureCollection이어야 합니다.");
-        Object rawFeatures = geojson.get("features");
-        if (!(rawFeatures instanceof List<?>)) validation("features 배열이 필요합니다.");
-        List<?> featureList = (List<?>) rawFeatures;
-
+        if (geojson == null || !"FeatureCollection".equals(geojson.get("type"))) validation("GeoJSON type은 FeatureCollection이어야 합니다.");
+        if (!(geojson.get("features") instanceof List<?>)) validation("features 배열이 필요합니다.");
+        List<?> featureList = (List<?>)geojson.get("features");
+        Map<Long,Long> expected = request.referenceRevisions() == null ? Map.of() : request.referenceRevisions();
+        Set<Long> dependencyIds = new TreeSet<>(); dependencyIds.add(id);
+        // Include existing outbound references even when the submitted snapshot
+        // removes their edges; removing a reference is still a graph mutation.
+        for (Object[] owners : edges.findEndpointOwnersByLayerId(id))
+            for (Object owner : owners) if (owner != null) dependencyIds.add((Long)owner);
+        Set<Long> foreignNodeIds = referencedNodeIds(featureList);
+        for (Long nodeId : foreignNodeIds) {
+            Node n = nodes.findById(nodeId).orElseThrow(() -> new CustomException(ErrorCode.NODE_NOT_FOUND));
+            if (n.getLayer() == null || n.getLayer().getId() == id) validation("외부 참조에는 다른 작업 화면의 노드를 사용하세요.");
+            dependencyIds.add(n.getLayer().getId());
+        }
+        List<Node> initiallyOwned = nodes.findAllByLayerIdOrderById(id);
+        Set<Long> initiallyOwnedIds = initiallyOwned.stream().map(Node::getId).collect(Collectors.toSet());
+        Set<Long> incidentEndpointIds = new TreeSet<>();
+        if (!initiallyOwnedIds.isEmpty()) for (Object[] ownership : edges.findIncidentOwnership(initiallyOwnedIds)) {
+            if (ownership[1] != null) dependencyIds.add((Long)ownership[1]);
+            incidentEndpointIds.add((Long)ownership[2]); incidentEndpointIds.add((Long)ownership[3]);
+        }
+        Map<Long,MapLayer> locked = new LinkedHashMap<>();
+        for (Long dependencyId : dependencyIds) {
+            MapLayer owner = layers.findLockedById(dependencyId).orElseThrow(() -> new CustomException(ErrorCode.LAYER_NOT_FOUND));
+            entityManager.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
+            if (dependencyId == id && owner.getRevision() != request.expectedRevision()) conflict();
+            if (dependencyId != id && isV2(request.protocolVersion())
+                    && (expected.get(dependencyId) == null || owner.getRevision() != expected.get(dependencyId))) conflict();
+            locked.put(dependencyId, owner);
+        }
+        MapLayer layer = locked.get(id); requireProtocol(layer, request.protocolVersion());
+        Map<Long,Node> foreign = new LinkedHashMap<>();
+        Set<Long> nodeLocks = new TreeSet<>(initiallyOwnedIds); nodeLocks.addAll(foreignNodeIds); nodeLocks.addAll(incidentEndpointIds);
+        for (Long nodeId : nodeLocks) {
+            Node lockedNode = nodes.findLockedById(nodeId).orElseThrow(() -> new CustomException(ErrorCode.NODE_NOT_FOUND));
+            entityManager.refresh(lockedNode, LockModeType.PESSIMISTIC_WRITE);
+        }
+        for (Long nodeId : foreignNodeIds) {
+            Node node = nodes.findById(nodeId).orElseThrow();
+            if (node.getLayer() == null || node.getLayer().getId() == id || !locked.containsKey(node.getLayer().getId())) conflict();
+            Long referenceRevision = expected.get(node.getLayer().getId());
+            if (referenceRevision == null || referenceRevision != node.getLayer().getRevision()) conflict();
+            if (node.getNodeType() == NodeType.SYMBOLIC) validation("상징 건물 노드는 경로 끝점으로 사용할 수 없습니다.");
+            foreign.put(nodeId, node);
+        }
         List<Node> oldNodes = nodes.findAllByLayerIdOrderById(id);
-        Map<UUID,Node> byEditor = oldNodes.stream().filter(n -> n.getEditorId() != null)
-                .collect(Collectors.toMap(Node::getEditorId, n -> n));
+        if (!oldNodes.stream().map(Node::getId).collect(Collectors.toSet()).equals(initiallyOwnedIds)) conflict();
+        List<Edge> oldEdges = edges.findAllByLayerIdOrderByEditorFeatureIdAscEditorSegmentIndexAsc(id);
+        oldEdges.forEach(edge -> entityManager.refresh(edge));
+        Map<UUID,Node> byEditor = oldNodes.stream().filter(n -> n.getEditorId() != null).collect(Collectors.toMap(Node::getEditorId, n -> n));
+        NodeLocation selectedDefault = request.defaultLocation() == null ? defaultLocation(layer) : checkedLocation(layer, request.defaultLocation());
+        if (!isV2(request.protocolVersion()) && request.defaultLocation() != null && !selectedDefault.equals(defaultLocation(layer)))
+            validation("소속 편집에는 protocolVersion=2가 필요합니다.");
         Map<UUID,List<Coord>> candidates = new LinkedHashMap<>();
         Map<UUID,PointSpec> pointSpecs = new LinkedHashMap<>();
+        Map<UUID,NodeLocation> nodeLocations = new LinkedHashMap<>();
         List<LineSpec> lineSpecs = new ArrayList<>();
-
+        Set<UUID> featureIds = new HashSet<>();
+        // Parse points first, so snapping and location assignment do not depend
+        // on the order geojson.io serializes its features.
         for (Object item : featureList) {
-            if (!(item instanceof Map<?,?>)) validation("feature가 객체가 아닙니다.");
-            Map<String,Object> feature = (Map<String,Object>) item;
+            Map<String,Object> feature = map(item);
             if (!"Feature".equals(feature.get("type"))) validation("Feature만 저장할 수 있습니다.");
             Map<String,Object> geometry = map(feature.get("geometry"));
             String type = Objects.toString(geometry.get("type"), "");
-            Map<String,Object> props = mapOrEmpty(feature.get("properties"));
-            Map<String,Object> meta = mapOrEmpty(props.get("overlayable"));
-            if ("Point".equals(type)) {
-                Coord c = coord(geometry.get("coordinates"));
-                UUID editorId = uuid(meta.get("editorId"), feature.get("id"));
-                candidates.computeIfAbsent(editorId, key -> new ArrayList<>()).add(c);
-                pointSpecs.put(editorId, new PointSpec(editorId, c, props));
-            } else if ("LineString".equals(type)) {
-                List<Coord> coords = coords(geometry.get("coordinates"));
-                if (coords.size() < 2) validation("LineString은 점이 2개 이상이어야 합니다.");
-                UUID featureId = uuid(meta.get("featureId"), feature.get("id"));
-                List<UUID> editorIds = uuidList(meta.get("vertexNodeIds"));
-                editorIds = reconcileVertexIds(editorIds, coords, byEditor);
-                while (editorIds.size() < coords.size()) editorIds.add(null);
-                for (int i = 0; i < coords.size(); i++) {
-                    UUID nodeEditor = editorIds.get(i);
-                    if (nodeEditor == null) nodeEditor = nearestEditor(coords.get(i), candidates, byEditor);
-                    if (nodeEditor == null) nodeEditor = UUID.randomUUID();
-                    editorIds.set(i, nodeEditor);
-                    candidates.computeIfAbsent(nodeEditor, key -> new ArrayList<>()).add(coords.get(i));
-                }
-                lineSpecs.add(new LineSpec(featureId, List.copyOf(editorIds), coords, props));
-            } else validation("Point와 LineString만 저장할 수 있습니다: " + type);
+            if (!"Point".equals(type) && !"LineString".equals(type)) validation("Point와 LineString만 저장할 수 있습니다.");
+            if (!"Point".equals(type)) continue;
+            Map<String,Object> props = mapOrEmpty(feature.get("properties")), meta = mapOrEmpty(props.get("overlayable"));
+            if ("node-reference".equals(meta.get("kind"))) validation("외부 참조 Point는 편집 GeoJSON에 포함할 수 없습니다.");
+            UUID editorId = uuid(meta.get("editorId"), feature.get("id"));
+            if (!featureIds.add(editorId)) validation("중복된 feature ID입니다.");
+            Node old = byEditor.get(editorId);
+            if (meta.get("nodeId") != null && (old == null || longValue(meta.get("nodeId")) != old.getId()))
+                validation("다른 노드의 ID를 소유 Point에 사용할 수 없습니다.");
+            NodeLocation location = locationFor(layer, props, old, selectedDefault, request.protocolVersion());
+            Coord c = coord(geometry.get("coordinates"));
+            candidates.computeIfAbsent(editorId, key -> new ArrayList<>()).add(c);
+            pointSpecs.put(editorId, new PointSpec(editorId, c, props)); nodeLocations.put(editorId, location);
         }
-
+        for (Object item : featureList) {
+            Map<String,Object> feature = map(item), geometry = map(feature.get("geometry"));
+            if (!"LineString".equals(geometry.get("type"))) continue;
+            Map<String,Object> props = mapOrEmpty(feature.get("properties")), meta = mapOrEmpty(props.get("overlayable"));
+            UUID featureId = uuid(meta.get("featureId"), feature.get("id"));
+            if (!featureIds.add(featureId)) validation("중복된 feature ID입니다.");
+            List<Coord> coords = coords(geometry.get("coordinates"));
+            if (coords.size() < 2) validation("LineString은 점이 2개 이상이어야 합니다.");
+            List<VertexRef> refs = parseVertexRefs(meta, coords, byEditor, request.protocolVersion());
+            NodeLocation lineLocation = props.containsKey("location") ? checkedLocation(layer, parseLocation(props.get("location"))) : selectedDefault;
+            for (int i=0; i<coords.size(); i++) {
+                VertexRef ref = refs.get(i);
+                if (ref.nodeId != null) {
+                    Node target = foreign.get(ref.nodeId);
+                    if (target == null || !Objects.equals(ref.ownerLayerId, target.getLayer().getId())) conflict();
+                    if (meters(coords.get(i), new Coord(target.getLng(),target.getLat())) > COORD_EPSILON_METERS)
+                        validation("외부 참조 끝점의 좌표는 원본과 같아야 합니다.");
+                    continue;
+                }
+                UUID editorId = ref.editorId;
+                if (editorId == null) editorId = nearestEditor(coords.get(i), candidates, byEditor, nodeLocations, lineLocation);
+                if (editorId == null) editorId = UUID.randomUUID();
+                refs.set(i, new VertexRef(editorId,null,null));
+                candidates.computeIfAbsent(editorId, key -> new ArrayList<>()).add(coords.get(i));
+                nodeLocations.putIfAbsent(editorId, byEditor.containsKey(editorId) ? nodeLocation(byEditor.get(editorId)) : lineLocation);
+            }
+            lineSpecs.add(new LineSpec(featureId, List.copyOf(refs), coords, props));
+        }
         Map<UUID,Coord> resolved = resolveCoordinates(candidates, byEditor);
-        Set<UUID> referenced = new LinkedHashSet<>(candidates.keySet());
-        Set<UUID> lineVertices = lineSpecs.stream().flatMap(line -> line.editorIds.stream()).collect(Collectors.toSet());
-        for (UUID editorId : lineVertices) {
-            if (byEditor.containsKey(editorId) && !pointSpecs.containsKey(editorId))
-                validation("LineString이 참조하는 Point는 먼저 선에서 분리해야 삭제할 수 있습니다: " + editorId);
+        for (LineSpec line : lineSpecs) for (VertexRef ref : line.refs)
+            if (ref.editorId != null && byEditor.containsKey(ref.editorId) && !pointSpecs.containsKey(ref.editorId))
+                validation("LineString이 참조하는 Point는 먼저 선에서 분리해야 삭제할 수 있습니다: " + ref.editorId);
+        List<Node> removed = oldNodes.stream().filter(n -> n.getEditorId() == null || !candidates.containsKey(n.getEditorId())).toList();
+        Set<Long> removedIds = removed.stream().map(Node::getId).collect(Collectors.toSet());
+        List<Edge> incidentForeign = edges.findAllWithNodes().stream()
+                .filter(e -> e.getLayer() == null || e.getLayer().getId() != id)
+                .filter(e -> initiallyOwnedIds.contains(e.getFromNode().getId()) || initiallyOwnedIds.contains(e.getToNode().getId())).toList();
+        for (Edge edge : incidentForeign) {
+            entityManager.refresh(edge);
+            if (removedIds.contains(edge.getFromNode().getId()) || removedIds.contains(edge.getToNode().getId()))
+                validation("다른 작업 화면에서 연결 중인 Point는 먼저 연결을 삭제해야 합니다.");
+            if (edge.getLayer() != null && !locked.containsKey(edge.getLayer().getId())) conflict();
         }
         Map<UUID,Node> current = new LinkedHashMap<>();
-        for (UUID editorId : referenced) {
-            Node node = byEditor.get(editorId);
-            PointSpec point = pointSpecs.get(editorId);
-            if (node == null) {
-                node = Node.builder().lat(resolved.get(editorId).lat).lng(resolved.get(editorId).lng)
-                        .floor(layer.getFloor()).floorOrder(layer.getFloorOrder()).parentNode(layer.getBuildingNode())
-                        .nodeType(point == null ? NodeType.WAYPOINT : nodeType(point.props))
-                        .searchable(point != null && bool(point.props.get("searchable")))
-                        .name(point == null ? null : string(point.props.get("name")))
-                        .roomNumber(point == null ? null : string(point.props.get("roomNumber")))
-                        .properties(point == null ? new LinkedHashMap<>() : domainProperties(point.props))
-                        .layer(layer).editorId(editorId).build();
-            } else {
-                Coord c = resolved.get(editorId); node.setLat(c.lat); node.setLng(c.lng);
-                node.setFloor(layer.getFloor()); node.setFloorOrder(layer.getFloorOrder());
-                if (point != null) {
-                    node.setName(string(point.props.get("name"))); node.setRoomNumber(string(point.props.get("roomNumber")));
-                    node.setNodeType(nodeType(point.props)); node.setSearchable(bool(point.props.get("searchable")));
-                    node.setProperties(domainProperties(point.props));
-                }
+        Set<Long> changedNodeIds = new HashSet<>();
+        for (UUID editorId : candidates.keySet()) {
+            Node node = byEditor.get(editorId); PointSpec point = pointSpecs.get(editorId);
+            Coord c = resolved.get(editorId); NodeLocation location = checkedLocation(layer,nodeLocations.get(editorId));
+            if (node == null) node = Node.builder().layer(layer).editorId(editorId).nodeType(NodeType.WAYPOINT).build();
+            else if (meters(c,new Coord(node.getLng(),node.getLat())) > COORD_EPSILON_METERS
+                    || !nodeLocation(node).equals(location) || pointChanges(node,point)) changedNodeIds.add(node.getId());
+            node.setLat(c.lat); node.setLng(c.lng); applyLocation(node,location);
+            if (point != null) {
+                node.setName(string(point.props.get("name"))); node.setRoomNumber(string(point.props.get("roomNumber")));
+                node.setNodeType(nodeType(point.props)); node.setSearchable(bool(point.props.get("searchable")));
+                node.setProperties(domainProperties(point.props));
             }
-            validateSearchable(node); current.put(editorId, nodes.save(node));
+            if (node.getNodeType() == NodeType.SYMBOLIC) validation("상징 건물 노드는 경로 Point로 저장할 수 없습니다.");
+            validateSearchable(node); current.put(editorId,nodes.save(node));
         }
-
-        List<Node> removed = oldNodes.stream().filter(n -> n.getEditorId() == null || !referenced.contains(n.getEditorId())).toList();
-        edges.deleteAllByLayerId(id);
-        edges.flush();
-        for (Node node : removed) {
-            boolean external = edges.findAllByFromNodeId(node.getId()).stream().anyMatch(e -> e.getLayer() == null || e.getLayer().getId() != id)
-                    || edges.findAllByToNodeId(node.getId()).stream().anyMatch(e -> e.getLayer() == null || e.getLayer().getId() != id);
-            if (external) validation("다른 레이어 연결에서 사용하는 Point는 먼저 연결을 삭제해야 합니다: " + node.getEditorId());
-        }
-        nodes.deleteAll(removed);
-
+        Set<Long> retainedEdges = new HashSet<>();
         for (LineSpec line : lineSpecs) {
-            EdgeType edgeType = edgeType(line.props);
+            EdgeType type = edgeType(line.props);
             boolean indoor = !Boolean.FALSE.equals(line.props.get("indoor"));
             boolean bidirectional = !Boolean.FALSE.equals(line.props.get("bidirectional"));
-            Map<String,Object> edgeProps = domainProperties(line.props);
-            for (int i = 0; i < line.editorIds.size() - 1; i++) {
-                Node from = current.get(line.editorIds.get(i)), to = current.get(line.editorIds.get(i + 1));
-                edges.save(Edge.builder().fromNode(from).toNode(to).weight(distance(from, to))
-                        .edgeType(edgeType).indoor(indoor).bidirectional(bidirectional)
-                        .properties(copyMap(edgeProps)).layer(layer).editorId(UUID.randomUUID())
-                        .editorFeatureId(line.featureId).editorSegmentIndex(i).build());
+            List<?> weights = line.props.get("weights") instanceof List<?> w ? w : null;
+            if (weights != null && "MANUAL".equalsIgnoreCase(Objects.toString(line.props.get("weightMode"),""))
+                    && weights.size() != line.refs.size()-1) validation("weights는 간선 구간마다 하나씩 필요합니다.");
+            for (int i=0;i<line.refs.size()-1;i++) {
+                Node from = vertexNode(line.refs.get(i),current,foreign), to = vertexNode(line.refs.get(i+1),current,foreign);
+                if (from.getId().equals(to.getId())) validation("간선의 두 끝점은 달라야 합니다.");
+                Edge edge = oldEdges.stream().filter(e -> !retainedEdges.contains(e.getId()) && line.featureId.equals(e.getEditorFeatureId())
+                        && e.getFromNode().getId().equals(from.getId()) && e.getToNode().getId().equals(to.getId())).findFirst().orElse(null);
+                boolean fresh = edge == null;
+                if (fresh) edge = Edge.builder().fromNode(from).toNode(to).layer(layer).editorId(UUID.randomUUID()).build();
+                WeightMode mode = weightMode(line.props.get("weightMode"), fresh ? WeightMode.AUTO : edge.getWeightMode());
+                double weight;
+                if (mode == WeightMode.AUTO) weight = distance(from,to);
+                else if (weights != null) {
+                    if (weights.size() != line.refs.size()-1) validation("weights는 간선 구간마다 하나씩 필요합니다.");
+                    weight = positiveWeight(weights.get(i));
+                }
+                else if (!fresh) weight = edge.getWeight();
+                else { validation("새 MANUAL 구간에는 weights가 필요합니다."); return null; }
+                edge.setWeight(weight); edge.setWeightMode(mode); edge.setEdgeType(type); edge.setIndoor(indoor); edge.setBidirectional(bidirectional);
+                edge.setProperties(domainProperties(line.props)); edge.setEditorFeatureId(line.featureId); edge.setEditorSegmentIndex(i);
+                retainedEdges.add(edges.save(edge).getId());
             }
         }
-        applyImageTransforms(layer, request.images());
-        bump(layer); publish(current.values(), removed);
-        edges.flush(); nodes.flush(); layers.flush();
+        edges.deleteAll(oldEdges.stream().filter(e -> !retainedEdges.contains(e.getId())).toList()); edges.flush();
+        nodes.deleteAll(removed);
+        Set<Long> affectedOwners = new TreeSet<>(); affectedOwners.add(id);
+        for (Edge edge : incidentForeign) if (changedNodeIds.contains(edge.getFromNode().getId()) || changedNodeIds.contains(edge.getToNode().getId())) {
+            if (edge.getWeightMode() == WeightMode.AUTO) edge.setWeight(distance(edge.getFromNode(),edge.getToNode()));
+            if (edge.getLayer() != null) affectedOwners.add(edge.getLayer().getId());
+        }
+        layer.setDefaultLocation(locationMap(selectedDefault)); applyImageTransforms(layer,request.images());
+        for (Long affected : affectedOwners) bump(locked.get(affected));
+        publish(current.values(),removed); edges.flush(); nodes.flush(); layers.flush();
         return snapshotOf(layer);
     }
 
     @Transactional
     public ImageMeta uploadImage(long layerId, long expectedRevision, MultipartFile file) {
+        return uploadImage(layerId, expectedRevision, file, 2);
+    }
+
+    @Transactional
+    public ImageMeta uploadImage(long layerId, long expectedRevision, MultipartFile file, Integer protocolVersion) {
         MapLayer layer = lock(layerId, expectedRevision);
+        requireProtocol(layer, protocolVersion);
+        if (layer.getKind() == LayerKind.SHARED_PATHS) validation("공용 경로에서는 기존 도면 이미지를 참조하세요.");
         try {
             if (file.isEmpty() || file.getSize() > MAX_IMAGE_BYTES) validation("이미지는 1 byte 이상 10 MB 이하여야 합니다.");
             String type = Optional.ofNullable(file.getContentType()).orElse("application/octet-stream");
@@ -274,7 +406,13 @@ public class LayerWorkspaceService {
 
     @Transactional
     public void deleteImage(long layerId, UUID imageId, long expectedRevision) {
+        deleteImage(layerId,imageId,expectedRevision,2);
+    }
+
+    @Transactional
+    public void deleteImage(long layerId, UUID imageId, long expectedRevision, Integer protocolVersion) {
         MapLayer layer = lock(layerId, expectedRevision);
+        requireProtocol(layer, protocolVersion);
         OverlayImage image = image(layerId, imageId); images.delete(image); bump(layer);
     }
 
@@ -282,28 +420,43 @@ public class LayerWorkspaceService {
     public long createVerticalConnection(VerticalConnectionRequest request) {
         Node from = nodes.findById(request.sourceNodeId()).orElseThrow(() -> new CustomException(ErrorCode.NODE_NOT_FOUND));
         Node to = nodes.findById(request.targetNodeId()).orElseThrow(() -> new CustomException(ErrorCode.NODE_NOT_FOUND));
-        if (from.getLayer() == null || to.getLayer() == null || from.getLayer().getId().equals(to.getLayer().getId()))
-            validation("서로 다른 두 레이어의 노드를 선택해야 합니다.");
+        if (from.getLayer() == null || to.getLayer() == null || from.getId().equals(to.getId()))
+            validation("서로 다른 관리 노드 두 개를 선택해야 합니다.");
         long sourceLayerId = from.getLayer().getId(), targetLayerId = to.getLayer().getId();
-        MapLayer first, second;
-        if (sourceLayerId < targetLayerId) {
-            first = lock(sourceLayerId, request.sourceExpectedRevision());
-            second = lock(targetLayerId, request.targetExpectedRevision());
-        } else {
-            first = lock(targetLayerId, request.targetExpectedRevision());
-            second = lock(sourceLayerId, request.sourceExpectedRevision());
+        Map<Long,Long> expected = new TreeMap<>(); expected.put(sourceLayerId,request.sourceExpectedRevision());
+        if (sourceLayerId == targetLayerId && request.sourceExpectedRevision() != request.targetExpectedRevision()) conflict();
+        expected.put(targetLayerId,request.targetExpectedRevision());
+        Set<Long> dependencyIds = new TreeSet<>(expected.keySet());
+        for (Object[] ownership : edges.findIncidentOwnership(List.of(from.getId(),to.getId())))
+            if (ownership[1] != null) dependencyIds.add((Long)ownership[1]);
+        List<MapLayer> owners = new ArrayList<>();
+        for (Long ownerId : dependencyIds) {
+            MapLayer owner = layers.findLockedById(ownerId).orElseThrow(() -> new CustomException(ErrorCode.LAYER_NOT_FOUND));
+            entityManager.refresh(owner,LockModeType.PESSIMISTIC_WRITE);
+            if (expected.containsKey(ownerId)) {
+                if (owner.getRevision() != expected.get(ownerId)) conflict();
+                requireProtocol(owner,request.protocolVersion());
+            }
+            owners.add(owner);
         }
-        MapLayer a = sourceLayerId < targetLayerId ? first : second;
-        MapLayer b = sourceLayerId < targetLayerId ? second : first;
-        if (!a.getBuildingNode().getId().equals(b.getBuildingNode().getId())) validation("같은 건물의 층만 연결할 수 있습니다.");
-        from.setNodeType(NodeType.VERTICAL_LINK); to.setNodeType(NodeType.VERTICAL_LINK);
+        for (Long nodeId : new TreeSet<>(List.of(from.getId(),to.getId()))) {
+            Node locked = nodes.findLockedById(nodeId).orElseThrow(); entityManager.refresh(locked,LockModeType.PESSIMISTIC_WRITE);
+        }
+        if (from.getLayer() == null || to.getLayer() == null || from.getLayer().getId() != sourceLayerId || to.getLayer().getId() != targetLayerId) conflict();
+        if (from.getParentNode() == null || to.getParentNode() == null
+                || !from.getParentNode().getId().equals(to.getParentNode().getId()) || from.getFloor().equals(to.getFloor()))
+            validation("실제 소속이 같은 건물의 서로 다른 층만 연결할 수 있습니다.");
         EdgeType type;
-        try { type = EdgeType.valueOf(request.transport().toUpperCase(Locale.ROOT)); }
-        catch (Exception e) { validation("transport는 STAIR 또는 ELEVATOR여야 합니다."); return -1; }
+        try { type=EdgeType.valueOf(request.transport().toUpperCase(Locale.ROOT)); }
+        catch (RuntimeException e) { validation("transport는 STAIR 또는 ELEVATOR여야 합니다."); return -1; }
         if (type != EdgeType.STAIR && type != EdgeType.ELEVATOR) validation("transport는 STAIR 또는 ELEVATOR여야 합니다.");
-        Edge edge = edges.save(Edge.builder().fromNode(from).toNode(to).weight(request.weight()).edgeType(type)
-                .indoor(true).bidirectional(request.bidirectional()).properties(new LinkedHashMap<>()).build());
-        bump(a); bump(b); publish(List.of(from,to), List.of()); return edge.getId();
+        positiveWeight(request.weight());
+        from.setNodeType(NodeType.VERTICAL_LINK); to.setNodeType(NodeType.VERTICAL_LINK);
+        // Compatibility endpoint: unowned legacy connections can be explicitly
+        // adopted by the transfer tool. V2 editors create owned snapshot edges.
+        Edge edge = edges.save(Edge.builder().fromNode(from).toNode(to).weight(request.weight()).weightMode(WeightMode.MANUAL)
+                .edgeType(type).indoor(true).bidirectional(request.bidirectional()).properties(new LinkedHashMap<>()).build());
+        owners.forEach(this::bump); publish(List.of(from,to),List.of()); return edge.getId();
     }
 
     private Node findOrCreateBuilding(String code, String name) {
@@ -318,46 +471,66 @@ public class LayerWorkspaceService {
 
     private Snapshot snapshotOf(MapLayer layer) {
         List<Node> layerNodes = nodes.findAllByLayerIdOrderById(layer.getId());
-        Map<Long,Node> byId = layerNodes.stream().collect(Collectors.toMap(Node::getId, n -> n));
         List<Map<String,Object>> features = new ArrayList<>();
-        for (Node node : layerNodes) features.add(pointFeature(node));
-        Map<UUID,List<Edge>> grouped = edges.findAllByLayerIdOrderByEditorFeatureIdAscEditorSegmentIndexAsc(layer.getId()).stream()
-                .collect(Collectors.groupingBy(e -> Optional.ofNullable(e.getEditorFeatureId()).orElse(e.getEditorId()),
-                        LinkedHashMap::new, Collectors.toList()));
-        for (var entry : grouped.entrySet()) features.add(lineFeature(entry.getKey(), entry.getValue(), byId));
-        Map<String,Object> collection = new LinkedHashMap<>();
-        collection.put("type", "FeatureCollection"); collection.put("features", features);
-        return new Snapshot(layer.getId(), layer.getRevision(), collection,
-                images.findAllByLayerIdOrderByCreatedAtAsc(layer.getId()).stream().map(this::imageMeta).toList());
-    }
-
-    private Map<String,Object> pointFeature(Node node) {
-        Map<String,Object> meta = new LinkedHashMap<>();
-        meta.put("kind", "node"); meta.put("nodeId", node.getId()); meta.put("editorId", node.getEditorId().toString());
-        Map<String,Object> props = new LinkedHashMap<>();
-        props.put("overlayable", meta); props.put("name", node.getName()); props.put("nodeType", node.getNodeType().name());
-        props.put("searchable", node.isSearchable()); props.put("roomNumber", node.getRoomNumber());
-        props.put("data", copyMap(node.getProperties()));
-        return feature(node.getEditorId().toString(), "Point", new ArrayList<>(List.of(node.getLng(), node.getLat())), props);
-    }
-
-    private Map<String,Object> lineFeature(UUID featureId, List<Edge> chain, Map<Long,Node> byId) {
-        chain.sort(Comparator.comparing(e -> Optional.ofNullable(e.getEditorSegmentIndex()).orElse(0)));
-        List<Node> ordered = new ArrayList<>();
-        if (!chain.isEmpty()) {
-            ordered.add(chain.getFirst().getFromNode());
-            for (Edge e : chain) ordered.add(e.getToNode());
+        for (Node node : layerNodes) features.add(pointFeature(node,false));
+        List<Edge> layerEdges = edges.findAllByLayerIdOrderByEditorFeatureIdAscEditorSegmentIndexAsc(layer.getId());
+        Map<UUID,List<Edge>> grouped = layerEdges.stream().collect(Collectors.groupingBy(
+                e -> Optional.ofNullable(e.getEditorFeatureId()).orElse(e.getEditorId()),LinkedHashMap::new,Collectors.toList()));
+        for (var entry : grouped.entrySet()) features.add(lineFeature(layer,entry.getKey(),entry.getValue()));
+        Map<Long,Node> references = new LinkedHashMap<>();
+        for (Edge edge : layerEdges) for (Node node : List.of(edge.getFromNode(),edge.getToNode()))
+            if (node.getLayer() == null || !node.getLayer().getId().equals(layer.getId())) references.put(node.getId(),node);
+        Map<Long,Long> revisions = new LinkedHashMap<>();
+        for (Node node : references.values()) if (node.getLayer() != null)
+            revisions.put(node.getLayer().getId(),node.getLayer().getRevision());
+        Set<Long> ownedIds = layerNodes.stream().map(Node::getId).collect(Collectors.toSet());
+        if (!ownedIds.isEmpty()) for (Object[] ownership : edges.findIncidentOwnership(ownedIds)) {
+            Long ownerId = (Long)ownership[1];
+            if (ownerId != null && !ownerId.equals(layer.getId()) && !revisions.containsKey(ownerId))
+                revisions.put(ownerId,find(ownerId).getRevision());
         }
-        Map<String,Object> meta = new LinkedHashMap<>(); meta.put("kind", "edge-chain"); meta.put("featureId", featureId.toString());
-        meta.put("vertexNodeIds", ordered.stream().map(n -> n.getEditorId().toString()).toList());
-        meta.put("segmentEdgeIds", chain.stream().map(Edge::getId).toList());
+        Map<String,Object> collection = new LinkedHashMap<>(); collection.put("type","FeatureCollection"); collection.put("features",features);
+        return new Snapshot(layer.getId(),layer.getRevision(),collection,
+                images.findAllByLayerIdOrderByCreatedAtAsc(layer.getId()).stream().map(this::imageMeta).toList(),
+                2,defaultLocation(layer),revisions,references.values().stream().map(n -> pointFeature(n,true)).toList(),
+                locationList(layer));
+    }
+
+    private Map<String,Object> pointFeature(Node node, boolean reference) {
+        Map<String,Object> meta = new LinkedHashMap<>();
+        meta.put("kind", reference ? "node-reference" : "node"); meta.put("nodeId",node.getId());
+        meta.put("editorId",node.getEditorId() == null ? null : node.getEditorId().toString());
+        if (reference) meta.put("ownerLayerId",node.getLayer() == null ? null : node.getLayer().getId());
+        Map<String,Object> props = new LinkedHashMap<>();
+        props.put("overlayable",meta); props.put("name",node.getName()); props.put("nodeType",node.getNodeType().name());
+        props.put("searchable",node.isSearchable()); props.put("roomNumber",node.getRoomNumber());
+        props.put("location",locationMap(nodeLocation(node))); props.put("data",copyMap(node.getProperties()));
+        return feature(reference ? "node-ref-"+node.getId() : node.getEditorId().toString(),"Point",
+                new ArrayList<>(List.of(node.getLng(),node.getLat())),props);
+    }
+
+    private Map<String,Object> lineFeature(MapLayer layer, UUID featureId, List<Edge> chain) {
+        chain.sort(Comparator.comparing(e -> Optional.ofNullable(e.getEditorSegmentIndex()).orElse(0)));
+        List<Node> ordered = new ArrayList<>(); ordered.add(chain.getFirst().getFromNode());
+        for (Edge edge : chain) ordered.add(edge.getToNode());
+        Map<String,Object> meta = new LinkedHashMap<>(); meta.put("kind","edge-chain"); meta.put("featureId",featureId.toString());
+        boolean local = ordered.stream().allMatch(n -> n.getLayer() != null && n.getLayer().getId().equals(layer.getId()));
+        if (local) meta.put("vertexNodeIds",ordered.stream().map(n -> n.getEditorId().toString()).toList());
+        meta.put("vertexRefs",ordered.stream().map(n -> {
+            Map<String,Object> ref = new LinkedHashMap<>();
+            if (n.getLayer() != null && n.getLayer().getId().equals(layer.getId())) ref.put("editorId",n.getEditorId().toString());
+            else { ref.put("nodeId",n.getId()); ref.put("ownerLayerId",n.getLayer() == null ? null : n.getLayer().getId()); }
+            return ref;
+        }).toList());
+        meta.put("segmentEdgeIds",chain.stream().map(Edge::getId).toList());
         Edge exemplar = chain.getFirst();
-        Map<String,Object> props = new LinkedHashMap<>(); props.put("overlayable", meta);
-        props.put("edgeType", exemplar.getEdgeType().name()); props.put("indoor", exemplar.isIndoor());
-        props.put("bidirectional", exemplar.isBidirectional()); props.put("data", copyMap(exemplar.getProperties()));
-        List<List<Double>> coords = ordered.stream().map(n -> new ArrayList<>(List.of(n.getLng(), n.getLat())))
+        Map<String,Object> props = new LinkedHashMap<>(); props.put("overlayable",meta);
+        props.put("edgeType",exemplar.getEdgeType().name()); props.put("indoor",exemplar.isIndoor());
+        props.put("bidirectional",exemplar.isBidirectional()); props.put("data",copyMap(exemplar.getProperties()));
+        props.put("weightMode",exemplar.getWeightMode().name()); props.put("weights",chain.stream().map(Edge::getWeight).toList());
+        List<List<Double>> coords = ordered.stream().map(n -> new ArrayList<>(List.of(n.getLng(),n.getLat())))
                 .collect(Collectors.toCollection(ArrayList::new));
-        return feature(featureId.toString(), "LineString", coords, props);
+        return feature(featureId.toString(),"LineString",coords,props);
     }
 
     private Map<String,Object> feature(String id, String geometryType, Object coordinates, Map<String,Object> props) {
@@ -408,14 +581,15 @@ public class LayerWorkspaceService {
         return new ArrayList<>();
     }
 
-    private UUID nearestEditor(Coord c, Map<UUID,List<Coord>> candidates, Map<UUID,Node> existing) {
+    private UUID nearestEditor(Coord c, Map<UUID,List<Coord>> candidates, Map<UUID,Node> existing,
+                               Map<UUID,NodeLocation> requested, NodeLocation location) {
         UUID best = null; double distance = SNAP_METERS;
-        for (var e : candidates.entrySet()) for (Coord candidate : e.getValue()) {
-            double d = meters(c, candidate); if (d <= distance) { distance = d; best = e.getKey(); }
+        for (var entry : candidates.entrySet()) if (location.equals(requested.get(entry.getKey()))) for (Coord candidate : entry.getValue()) {
+            double d = meters(c,candidate); if (d <= distance) { distance=d; best=entry.getKey(); }
         }
-        for (var e : existing.entrySet()) {
-            double d = meters(c, new Coord(e.getValue().getLng(), e.getValue().getLat()));
-            if (d <= distance) { distance = d; best = e.getKey(); }
+        for (var entry : existing.entrySet()) if (location.equals(requested.getOrDefault(entry.getKey(),nodeLocation(entry.getValue())))) {
+            double d = meters(c,new Coord(entry.getValue().getLng(),entry.getValue().getLat()));
+            if (d <= distance) { distance=d; best=entry.getKey(); }
         }
         return best;
     }
@@ -434,17 +608,188 @@ public class LayerWorkspaceService {
 
     private MapLayer lock(long id, long expected) {
         MapLayer layer = layers.findLockedById(id).orElseThrow(() -> new CustomException(ErrorCode.LAYER_NOT_FOUND));
+        entityManager.refresh(layer,LockModeType.PESSIMISTIC_WRITE);
         if (layer.getRevision() != expected) throw new CustomException(ErrorCode.LAYER_CONFLICT,
                 "expectedRevision=%d, currentRevision=%d".formatted(expected, layer.getRevision()));
         return layer;
     }
     private MapLayer find(long id) { return layers.findById(id).orElseThrow(() -> new CustomException(ErrorCode.LAYER_NOT_FOUND)); }
     private void bump(MapLayer l) { l.setRevision(l.getRevision() + 1); }
-    private Summary summary(MapLayer l) {
-        Object code = l.getBuildingNode().getProperties().get("buildingCode");
-        return new Summary(l.getId(), l.getName(), l.getBuildingNode().getId(),
-                code == null ? l.getBuildingNode().getName() : code.toString(), l.getBuildingNode().getName(),
-                l.getFloor(), l.getFloorOrder(), l.getRevision(), l.getUpdatedAt());
+    private Summary summary(MapLayer layer) {
+        Node building = layer.getBuildingNode();
+        return new Summary(layer.getId(),layer.getName(),building == null ? null : building.getId(),
+                building == null ? null : buildingCode(building),building == null ? null : building.getName(),
+                layer.getFloor(),layer.getFloorOrder(),layer.getRevision(),layer.getUpdatedAt(),layer.getKind(),
+                locationList(layer),
+                defaultLocation(layer),requiresV2(layer));
+    }
+
+    private List<Location> locationList(MapLayer layer) {
+        return locations.findAllByLayerIdOrderById(layer.getId()).stream().map(l -> new Location(l.getBuildingNode().getId(),
+                buildingCode(l.getBuildingNode()),l.getBuildingNode().getName(),l.getFloor(),l.getFloorOrder())).toList();
+    }
+
+    private String buildingCode(Node building) {
+        return Objects.toString(building.getProperties().get("buildingCode"),building.getName());
+    }
+    private boolean requiresV2(MapLayer layer) {
+        if (layer.getKind() == LayerKind.SHARED_PATHS) return true;
+        NodeLocation primary = new NodeLocation(layer.getBuildingNode().getId(),layer.getFloor(),layer.getFloorOrder());
+        List<MapLayerLocation> registered = locations.findAllByLayerIdOrderById(layer.getId());
+        if (!primary.equals(defaultLocation(layer)) || registered.size() != 1
+                || !primary.equals(nodeLocation(registered.getFirst()))) return true;
+        List<Node> owned = nodes.findAllByLayerIdOrderById(layer.getId());
+        if (owned.stream().anyMatch(n -> !primary.equals(nodeLocation(n)))) return true;
+        if (!owned.isEmpty() && edges.findIncidentOwnership(owned.stream().map(Node::getId).toList()).stream()
+                .anyMatch(o -> o[1] != null && !o[1].equals(layer.getId()))) return true;
+        return edges.findAllByLayerIdOrderByEditorFeatureIdAscEditorSegmentIndexAsc(layer.getId()).stream().anyMatch(e ->
+                e.getFromNode().getLayer() == null || e.getToNode().getLayer() == null
+                || !e.getFromNode().getLayer().getId().equals(layer.getId()) || !e.getToNode().getLayer().getId().equals(layer.getId()));
+    }
+    private static boolean isV2(Integer version) { return version != null && version == 2; }
+    private void requireProtocol(MapLayer layer,Integer version) {
+        if (version != null && version != 1 && version != 2) validation("지원하지 않는 protocolVersion입니다.");
+        if (requiresV2(layer) && !isV2(version)) validation("이 작업 화면에는 protocolVersion=2를 지원하는 Overlayable이 필요합니다.");
+    }
+    private static void conflict() { throw new CustomException(ErrorCode.LAYER_CONFLICT); }
+    private static NodeLocation sharedLocation() { return new NodeLocation(null,"0",0); }
+    private NodeLocation defaultLocation(MapLayer layer) {
+        if (layer.getKind() == LayerKind.SHARED_PATHS) return sharedLocation();
+        if (layer.getDefaultLocation() == null || layer.getDefaultLocation().isEmpty())
+            return new NodeLocation(layer.getBuildingNode().getId(),layer.getFloor(),layer.getFloorOrder());
+        return parseLocation(layer.getDefaultLocation());
+    }
+    private NodeLocation nodeLocation(Node node) {
+        return new NodeLocation(node.getParentNode() == null ? null : node.getParentNode().getId(),node.getFloor(),node.getFloorOrder());
+    }
+    private NodeLocation nodeLocation(MapLayerLocation location) {
+        return new NodeLocation(location.getBuildingNode().getId(),location.getFloor(),location.getFloorOrder());
+    }
+    private NodeLocation parseLocation(Object raw) {
+        Map<String,Object> value = map(raw);
+        if (!value.containsKey("buildingNodeId") || string(value.get("floor")) == null || !(value.get("floorOrder") instanceof Number))
+            validation("location에는 buildingNodeId, floor, floorOrder가 필요합니다.");
+        double order = ((Number)value.get("floorOrder")).doubleValue();
+        if (!Double.isFinite(order) || order != Math.rint(order) || order < Integer.MIN_VALUE || order > Integer.MAX_VALUE)
+            validation("floorOrder는 정수여야 합니다.");
+        return new NodeLocation(value.get("buildingNodeId") == null ? null : longValue(value.get("buildingNodeId")),
+                string(value.get("floor")),(int)order);
+    }
+    private static Map<String,Object> locationMap(NodeLocation location) {
+        Map<String,Object> map = new LinkedHashMap<>(); map.put("buildingNodeId",location.buildingNodeId());
+        map.put("floor",location.floor()); map.put("floorOrder",location.floorOrder()); return map;
+    }
+    private NodeLocation checkedLocation(MapLayer layer,NodeLocation location) {
+        if (location == null || location.floor() == null || location.floor().isBlank() || location.floor().length() > 20 || location.floorOrder() == null)
+            validation("유효한 건물·층 소속이 필요합니다.");
+        NodeLocation normalized = new NodeLocation(location.buildingNodeId(),location.floor().trim(),location.floorOrder());
+        if (layer.getKind() == LayerKind.SHARED_PATHS) {
+            if (!sharedLocation().equals(normalized)) validation("공용 중간점에는 건물·층을 지정할 수 없습니다. 건물 끝점은 참조로 연결하세요.");
+        } else if (locations.findAllByLayerIdOrderById(layer.getId()).stream().noneMatch(l -> nodeLocation(l).equals(normalized)))
+            validation("이 도면에 등록되지 않은 건물·층입니다.");
+        return normalized;
+    }
+    private NodeLocation locationFor(MapLayer layer,Map<String,Object> props,Node old,NodeLocation fallback,Integer version) {
+        NodeLocation location = props.containsKey("location") ? parseLocation(props.get("location")) : old == null ? fallback : nodeLocation(old);
+        if (!isV2(version) && old != null && !location.equals(nodeLocation(old))) validation("소속 편집에는 protocolVersion=2가 필요합니다.");
+        return checkedLocation(layer,location);
+    }
+    private void applyLocation(Node node,NodeLocation location) {
+        node.setParentNode(location.buildingNodeId() == null ? null : nodes.findById(location.buildingNodeId()).orElseThrow(() -> new CustomException(ErrorCode.NODE_NOT_FOUND)));
+        node.setFloor(location.floor()); node.setFloorOrder(location.floorOrder());
+    }
+    private static void validateLocationInput(LocationInput input) {
+        if (input == null || input.buildingCode() == null || input.buildingCode().isBlank() || input.buildingCode().length() > 40
+                || input.buildingName() == null || input.buildingName().isBlank() || input.buildingName().length() > 200
+                || input.floor() == null || input.floor().isBlank() || input.floor().length() > 20 || input.floorOrder() == null)
+            validation("건물 코드·이름·층·층 순서가 필요합니다.");
+    }
+    private List<MapLayerLocation> resolveLocations(MapLayer layer,List<LocationInput> requested) {
+        List<MapLayerLocation> result = new ArrayList<>(); Map<String,Integer> seen = new HashMap<>();
+        for (LocationInput input : requested) {
+            validateLocationInput(input); Node building = findOrCreateBuilding(input.buildingCode(),input.buildingName());
+            List<MapLayerLocation> sameFloor = locations.findAllByBuildingNodeIdAndFloorIgnoreCase(building.getId(),input.floor().trim());
+            if (sameFloor.stream().anyMatch(l -> l.getFloorOrder() != input.floorOrder()))
+                validation("이미 등록된 건물·층과 floorOrder가 다릅니다.");
+            String floor = sameFloor.isEmpty() ? input.floor().trim() : sameFloor.getFirst().getFloor();
+            String key = building.getId()+":"+input.floor().trim().toLowerCase(Locale.ROOT);
+            Integer previous = seen.putIfAbsent(key,input.floorOrder());
+            if (previous != null) { if (!previous.equals(input.floorOrder())) validation("같은 층에 서로 다른 순서를 지정할 수 없습니다."); continue; }
+            result.add(MapLayerLocation.builder().layer(layer).buildingNode(building).floor(floor).floorOrder(input.floorOrder()).build());
+        }
+        return result;
+    }
+    private void registerLocations(MapLayer layer,List<LocationInput> requested) { locations.saveAllAndFlush(resolveLocations(layer,requested)); }
+    private static boolean pointChanges(Node node,PointSpec point) {
+        return point != null && (!Objects.equals(node.getName(),string(point.props.get("name")))
+                || !Objects.equals(node.getRoomNumber(),string(point.props.get("roomNumber")))
+                || node.getNodeType() != nodeType(point.props) || node.isSearchable() != bool(point.props.get("searchable"))
+                || !Objects.equals(node.getProperties(),domainProperties(point.props)));
+    }
+    private static long longValue(Object raw) {
+        if (!(raw instanceof Number number)) { validation("숫자 ID가 필요합니다."); return -1; }
+        double d = number.doubleValue(); long l = number.longValue();
+        if (!Double.isFinite(d) || d != l || l <= 0) validation("양의 정수 ID가 필요합니다.");
+        return l;
+    }
+    private Set<Long> referencedNodeIds(List<?> features) {
+        Set<Long> ids = new TreeSet<>();
+        for (Object item : features) {
+            Map<String,Object> meta = mapOrEmpty(mapOrEmpty(map(item).get("properties")).get("overlayable"));
+            if (meta.containsKey("vertexRefs") && !(meta.get("vertexRefs") instanceof List<?>)) validation("vertexRefs는 배열이어야 합니다.");
+            if (meta.get("vertexRefs") instanceof List<?> refs) for (Object raw : refs) {
+                Map<String,Object> ref = vertexMap(raw); if (ref.get("nodeId") != null) ids.add(longValue(ref.get("nodeId")));
+            }
+        }
+        return ids;
+    }
+    private List<VertexRef> parseVertexRefs(Map<String,Object> meta,List<Coord> coords,Map<UUID,Node> existing,Integer version) {
+        List<VertexRef> result = new ArrayList<>();
+        if (meta.get("vertexRefs") instanceof List<?> refs && refs.stream().anyMatch(r -> vertexMap(r).get("nodeId") != null)) {
+            if (!isV2(version)) validation("외부 끝점에는 protocolVersion=2가 필요합니다.");
+            if (refs.size() != coords.size()) validation("외부 끝점 선의 vertexRefs와 coordinates 길이가 다릅니다. 참조를 명시적으로 갱신하세요.");
+            for (Object raw : refs) {
+                Map<String,Object> ref = vertexMap(raw);
+                if (ref.get("nodeId") != null) {
+                    if (ref.get("editorId") != null) validation("끝점은 local 또는 reference 중 하나여야 합니다.");
+                    result.add(new VertexRef(null,longValue(ref.get("nodeId")),longValue(ref.get("ownerLayerId"))));
+                } else result.add(new VertexRef(strictUuid(ref.get("editorId")),null,null));
+            }
+            return result;
+        }
+        List<UUID> ids;
+        // V2 vertexRefs are authoritative; old clients retain vertexNodeIds.
+        if (isV2(version) && meta.get("vertexRefs") instanceof List<?> refs) ids = refs.stream().map(r -> strictUuid(vertexMap(r).get("editorId"))).collect(Collectors.toCollection(ArrayList::new));
+        else if (meta.get("vertexNodeIds") instanceof List<?>) ids = uuidList(meta.get("vertexNodeIds"));
+        else if (meta.get("vertexRefs") instanceof List<?> refs) ids = refs.stream().map(r -> strictUuid(vertexMap(r).get("editorId"))).collect(Collectors.toCollection(ArrayList::new));
+        else ids = new ArrayList<>();
+        ids = reconcileVertexIds(ids,coords,existing);
+        while (ids.size() < coords.size()) ids.add(null);
+        for (UUID editor : ids) result.add(new VertexRef(editor,null,null));
+        return result;
+    }
+    private static Map<String,Object> vertexMap(Object raw) {
+        Map<String,Object> ref = raw == null ? new LinkedHashMap<>() : map(raw);
+        if (ref.get("nodeId") == null && ref.get("ownerLayerId") != null) validation("ownerLayerId에는 nodeId가 필요합니다.");
+        return ref;
+    }
+    private static UUID strictUuid(Object value) {
+        if (value == null) return null;
+        try { return UUID.fromString(value.toString()); } catch (RuntimeException e) { validation("올바른 editorId UUID가 필요합니다."); return null; }
+    }
+    private static Node vertexNode(VertexRef ref,Map<UUID,Node> local,Map<Long,Node> foreign) {
+        return ref.nodeId == null ? local.get(ref.editorId) : foreign.get(ref.nodeId);
+    }
+    private static WeightMode weightMode(Object raw,WeightMode fallback) {
+        if (raw == null) return fallback;
+        try { return WeightMode.valueOf(raw.toString().toUpperCase(Locale.ROOT)); }
+        catch (RuntimeException e) { validation("weightMode는 AUTO 또는 MANUAL이어야 합니다."); return null; }
+    }
+    private static double positiveWeight(Object raw) {
+        if (!(raw instanceof Number n) || !Double.isFinite(n.doubleValue()) || n.doubleValue() <= 0) {
+            validation("MANUAL weights는 0보다 큰 유한 숫자여야 합니다."); return -1;
+        }
+        return ((Number)raw).doubleValue();
     }
     private ImageMeta imageMeta(OverlayImage i) { return new ImageMeta(i.getId(), i.getName(), i.getContentType(), i.getSizeBytes(), i.getContentHash(),
             "/api/admin/layers/%d/images/%s/content".formatted(i.getLayer().getId(), i.getId()), i.getOpacity(), i.getScale(), i.getRotation(),
@@ -464,7 +809,7 @@ public class LayerWorkspaceService {
     private static boolean bool(Object o) { return Boolean.TRUE.equals(o) || "true".equalsIgnoreCase(Objects.toString(o,"")); }
     private static UUID uuid(Object preferred, Object fallback) { for (Object value : List.of(preferred == null ? "" : preferred, fallback == null ? "" : fallback)) try { return UUID.fromString(value.toString()); } catch(Exception ignored) {} return UUID.randomUUID(); }
     private static List<UUID> uuidList(Object raw) { if (!(raw instanceof List<?> list)) return new ArrayList<>(); List<UUID> out=new ArrayList<>(); for(Object x:list) try { out.add(UUID.fromString(x.toString())); } catch(Exception e) { out.add(null); } return out; }
-    private static Coord coord(Object raw) { if (!(raw instanceof List<?> a) || a.size()<2 || !(a.get(0) instanceof Number x) || !(a.get(1) instanceof Number y)) { validation("좌표는 [lng, lat] 숫자 배열이어야 합니다."); } List<?> a=(List<?>)raw; return new Coord(((Number)a.get(0)).doubleValue(), ((Number)a.get(1)).doubleValue()); }
+    private static Coord coord(Object raw) { if (!(raw instanceof List<?> a) || a.size()<2 || !(a.get(0) instanceof Number x) || !(a.get(1) instanceof Number y)) { validation("좌표는 [lng, lat] 숫자 배열이어야 합니다."); } List<?> a=(List<?>)raw; double lng=((Number)a.get(0)).doubleValue(), lat=((Number)a.get(1)).doubleValue(); if(!Double.isFinite(lng)||!Double.isFinite(lat)||lng < -180||lng > 180||lat < -90||lat > 90) validation("유효한 경위도 범위가 필요합니다."); return new Coord(lng, lat); }
     private static List<Coord> coords(Object raw) { if (!(raw instanceof List<?> list)) { validation("coordinates 배열이 필요합니다."); } List<Coord> out=new ArrayList<>(); for(Object x:(List<?>)raw) out.add(coord(x)); return out; }
     private static Map<String,Object> domainProperties(Map<String,Object> p) { Object data=p.get("data"); return data instanceof Map<?,?> ? copyMap(map(data)) : new LinkedHashMap<>(); }
     private static Map<String,Object> copyMap(Map<String,Object> source) { return source == null ? new LinkedHashMap<>() : new LinkedHashMap<>(source); }
@@ -473,5 +818,6 @@ public class LayerWorkspaceService {
     private static String sha256(byte[] bytes) { try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); } catch(Exception e) { return Base64.getEncoder().encodeToString(bytes).substring(0, 32); } }
     private record Coord(double lng,double lat) {}
     private record PointSpec(UUID editorId, Coord coord, Map<String,Object> props) {}
-    private record LineSpec(UUID featureId, List<UUID> editorIds, List<Coord> coords, Map<String,Object> props) {}
+    private record VertexRef(UUID editorId, Long nodeId, Long ownerLayerId) {}
+    private record LineSpec(UUID featureId, List<VertexRef> refs, List<Coord> coords, Map<String,Object> props) {}
 }

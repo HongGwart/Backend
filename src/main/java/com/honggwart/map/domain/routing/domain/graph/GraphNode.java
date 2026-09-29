@@ -23,8 +23,15 @@ public record GraphNode(
         String name,
         String displayName,
         Long parentNodeId,
-        Map<String, Object> properties
+        Map<String, Object> properties,
+        Long sharedLayerId
 ) {
+    // sharedLayerId는 편집 소유권이다. 공유 경로 노드의 floor=null/order=0은 높이를 추론하지 않는다.
+    public GraphNode(long id, double lat, double lng, String floor, int floorOrder, NodeType nodeType,
+                     String name, String displayName, Long parentNodeId, Map<String, Object> properties) {
+        this(id, lat, lng, floor, floorOrder, nodeType, name, displayName, parentNodeId, properties, null);
+    }
+
     public GraphNode(long id, double lat, double lng, int floor, NodeType nodeType,
                      String name, String displayName, Long parentNodeId, Map<String,Object> properties) {
         this(id, lat, lng, Integer.toString(floor), floor, nodeType, name, displayName, parentNodeId, properties);

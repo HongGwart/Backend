@@ -37,8 +37,10 @@ public record RouteStep(
     /**
      * 이 step 동안 화면에 표시할 지도 (API.md §2).
      *
-     * <p>{@code indoor=false}면 실외 기본 지도, {@code true}면 {@code buildingNodeId}의
-     * {@code floor} 평면도를 오버레이한다. 평면도 에셋은 클라이언트 책임이고 백엔드는 키만 준다.
+     * <p>{@code indoor}는 실제 간선의 실내 여부다. 건물에 속한 실내 구간만
+     * {@code buildingNodeId}/{@code floor} 평면도를 지정한다. 실내 공용 통로도 건물·층은
+     * null일 수 있다. {@code floor == null}일 때 {@code floorOrder == 0}은 미지정 값이며
+     * 실제 0층이나 공용 경로의 물리적 높이를 뜻하지 않는다.
      */
     public record StepContext(
             boolean indoor,
@@ -53,7 +55,10 @@ public record RouteStep(
         }
     }
 
-    /** FLOOR_CHANGE 전용 메타. {@code transport}는 해당 구간 간선의 {@code edge_type}에서 도출한다. */
+    /**
+     * FLOOR_CHANGE 전용 메타. 공용 계단·엘리베이터처럼 건물 층을 비교할 수 없으면
+     * 두 층은 null, 순서는 0이며 이동 수단만 안내한다.
+     */
     public record FloorChangeMeta(String fromFloor, String toFloor,
                                   int fromFloorOrder, int toFloorOrder, EdgeType transport) {
         public FloorChangeMeta(int fromFloor, int toFloor, EdgeType transport) {

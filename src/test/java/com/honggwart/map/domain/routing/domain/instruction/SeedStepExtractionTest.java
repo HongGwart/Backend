@@ -73,12 +73,17 @@ class SeedStepExtractionTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("실내 우선 경로는 실외를 지나지 않아 회전·건물 출입 안내가 없다")
+    @DisplayName("실내 우선 경로도 공용 연결통로를 거칠 때 실제 건물 경계를 안내한다")
     void indoorPreferredRouteHasNoOutdoorTurns() {
         List<RouteStep> steps = stepsFor(공학관_101호, 학생회관_카페, RoutingMode.INDOOR_PREFERRED);
 
         // 경로: 103 → 401 → 601 → 201 (전 구간 실내)
-        assertThat(steps).extracting(RouteStep::type).containsExactly(StepType.DEPART, StepType.ARRIVE);
+        assertThat(steps).extracting(RouteStep::type).containsExactly(StepType.DEPART,
+                StepType.EXIT_BUILDING, StepType.ENTER_BUILDING, StepType.ARRIVE);
+        assertThat(steps).allSatisfy(step -> assertThat(step.context().indoor()).isTrue());
+        assertThat(steps.get(1).context().buildingNodeId()).isNull();
+        assertThat(steps.get(1).instruction()).isEqualTo("공학관에서 공용 통로로 이동하세요");
+        assertThat(steps.get(2).context().buildingName()).isEqualTo("학생회관");
         assertThat(steps.getFirst().context().indoor()).isTrue();
         assertThat(steps.getFirst().road()).isEqualTo("공학관 1층 중앙복도");
     }

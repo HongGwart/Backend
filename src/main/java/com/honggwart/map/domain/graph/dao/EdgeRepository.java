@@ -1,6 +1,10 @@
 package com.honggwart.map.domain.graph.dao;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.Collection;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -8,6 +12,18 @@ import org.springframework.data.jpa.repository.Query;
 import com.honggwart.map.domain.graph.domain.Edge;
 
 public interface EdgeRepository extends JpaRepository<Edge, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select e from Edge e where e.id = :id")
+    Optional<Edge> findLockedById(Long id);
+
+    /** Read dependency identities without caching mutable edge state before owner locks. */
+    @Query("select e.id, owner.id, e.fromNode.id, e.toNode.id from Edge e left join e.layer owner "
+            + "where e.fromNode.id in :nodeIds or e.toNode.id in :nodeIds")
+    List<Object[]> findIncidentOwnership(Collection<Long> nodeIds);
+
+    @Query("select fromOwner.id, toOwner.id from Edge e "
+            + "left join e.fromNode.layer fromOwner left join e.toNode.layer toOwner where e.layer.id = :layerId")
+    List<Object[]> findEndpointOwnersByLayerId(Long layerId);
 
     List<Edge> findAllByFromNodeId(Long fromNodeId);
 
