@@ -2,6 +2,9 @@ package com.honggwart.map.domain.node.application;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import jakarta.persistence.LockModeType;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -37,6 +40,7 @@ public class AdminNodeService {
     private final NodeRepository nodeRepository;
     private final NodeAliasRepository nodeAliasRepository;
     private final ApplicationEventPublisher eventPublisher;
+    @PersistenceContext private EntityManager entityManager;
 
     public AdminNodeService(NodeRepository nodeRepository,
                             NodeAliasRepository nodeAliasRepository,
@@ -67,8 +71,11 @@ public class AdminNodeService {
     public Node saveNode(Long id, String name, double lat, double lng, String floor, int floorOrder,
                          Long parentNodeId, NodeType nodeType, boolean searchable,
                          String roomNumber, Map<String, Object> properties) {
-        if (id != null) nodeRepository.findById(id).filter(existing -> existing.getLayer() != null)
-                .ifPresent(existing -> { throw new CustomException(ErrorCode.MANAGED_BY_LAYER); });
+        if (id != null) {
+            Node existing = nodeRepository.findLockedById(id).orElseThrow(() -> new CustomException(ErrorCode.NODE_NOT_FOUND));
+            entityManager.refresh(existing,LockModeType.PESSIMISTIC_WRITE);
+            if (existing.getLayer() != null) throw new CustomException(ErrorCode.MANAGED_BY_LAYER);
+        }
         Node parent = parentNodeId == null ? null : nodeRepository.findById(parentNodeId)
                 .orElseThrow(() -> new CustomException(
                         ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + parentNodeId));
@@ -88,9 +95,10 @@ public class AdminNodeService {
 
     @Transactional
     public void deleteNode(long nodeId) {
-        Node node = nodeRepository.findById(nodeId)
+        Node node = nodeRepository.findLockedById(nodeId)
                 .orElseThrow(() -> new CustomException(
                         ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + nodeId));
+        entityManager.refresh(node,LockModeType.PESSIMISTIC_WRITE);
         if (node.getLayer() != null) throw new CustomException(ErrorCode.MANAGED_BY_LAYER);
         nodeRepository.delete(node);
         eventPublisher.publishEvent(new NodeDeletedEvent(nodeId));

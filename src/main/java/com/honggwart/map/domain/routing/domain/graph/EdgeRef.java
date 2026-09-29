@@ -19,12 +19,19 @@ public record EdgeRef(
         EdgeType edgeType,
         boolean indoor,
         boolean bidirectional,
-        Map<String, Object> properties
+        Map<String, Object> properties,
+        Long ownerLayerId,
+        boolean sharedScope
 ) {
+    public EdgeRef(long edgeId, long fromNodeId, long toNodeId, double weight, EdgeType edgeType,
+                   boolean indoor, boolean bidirectional, Map<String, Object> properties) {
+        this(edgeId, fromNodeId, toNodeId, weight, edgeType, indoor, bidirectional, properties, null, false);
+    }
 
     /** 역방향 통행을 위한 뷰. edgeId는 그대로 유지한다. */
     public EdgeRef reversed() {
-        return new EdgeRef(edgeId, toNodeId, fromNodeId, weight, edgeType, indoor, bidirectional, properties);
+        return new EdgeRef(edgeId, toNodeId, fromNodeId, weight, edgeType, indoor, bidirectional,
+                properties, ownerLayerId, sharedScope);
     }
 
     /** 층을 이동하는 간선인가. FLOOR_CHANGE step은 이 조건에서만 생성된다(V2__seed.sql §0-2). */

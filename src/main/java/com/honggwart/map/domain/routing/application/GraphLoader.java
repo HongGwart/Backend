@@ -7,6 +7,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.honggwart.map.domain.graph.domain.Edge;
 import com.honggwart.map.domain.graph.dao.EdgeRepository;
+import com.honggwart.map.domain.layer.domain.LayerKind;
+import com.honggwart.map.domain.layer.domain.MapLayer;
 import com.honggwart.map.domain.node.domain.Node;
 import com.honggwart.map.domain.node.dao.NodeRepository;
 import com.honggwart.map.domain.node.domain.NodeType;
@@ -59,20 +61,24 @@ public class GraphLoader {
 
     private static GraphNode toGraphNode(Node node) {
         Node parent = node.getParentNode();
+        MapLayer layer = node.getLayer();
+        boolean shared = layer != null && layer.getKind() == LayerKind.SHARED_PATHS;
         return new GraphNode(
                 node.getId(),
                 node.getLat(),
                 node.getLng(),
-                node.getFloor(),
-                node.getFloorOrder(),
+                shared ? null : node.getFloor(),
+                shared ? 0 : node.getFloorOrder(),
                 node.getNodeType(),
                 node.getName(),
                 node.getDisplayName(),
                 parent == null ? null : parent.getId(),
-                node.getProperties());
+                node.getProperties(),
+                shared ? layer.getId() : null);
     }
 
     private static EdgeRef toEdgeRef(Edge edge) {
+        MapLayer layer = edge.getLayer();
         return new EdgeRef(
                 edge.getId(),
                 edge.getFromNode().getId(),
@@ -81,6 +87,8 @@ public class GraphLoader {
                 edge.getEdgeType(),
                 edge.isIndoor(),
                 edge.isBidirectional(),
-                edge.getProperties());
+                edge.getProperties(),
+                layer == null ? null : layer.getId(),
+                layer != null && layer.getKind() == LayerKind.SHARED_PATHS);
     }
 }

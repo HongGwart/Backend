@@ -65,6 +65,11 @@ public class Edge extends BaseEntity {
     private double weight;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "weight_mode", nullable = false, length = 10)
+    @Builder.Default
+    private WeightMode weightMode = WeightMode.MANUAL;
+
+    @Enumerated(EnumType.STRING)
     @Column(name = "edge_type", nullable = false, length = 20)
     private EdgeType edgeType;
 

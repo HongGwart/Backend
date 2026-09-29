@@ -34,7 +34,7 @@ public class LayerWorkspaceController {
 
     @Operation(summary = "레이어 목록 조회")
     @ApiResponse(responseCode = "200", description = "조회 또는 처리 성공")
-    @GetMapping public List<Summary> list() { return service.list(); }
+    @GetMapping public List<Summary> list(@RequestParam(required=false) Integer protocolVersion) { return service.list(protocolVersion); }
     @Operation(summary = "레이어 생성")
     @ApiResponse(responseCode = "201", description = "생성 완료")
     @PostMapping public ResponseEntity<Summary> create(@Valid @RequestBody CreateRequest request) {
@@ -44,6 +44,10 @@ public class LayerWorkspaceController {
     @Operation(summary = "레이어 이름 변경")
     @ApiResponse(responseCode = "200", description = "조회 또는 처리 성공")
     @PutMapping("/{id}/name") public Summary rename(@PathVariable long id, @Valid @RequestBody RenameRequest request) { return service.rename(id, request); }
+    @Operation(summary = "도면에 포함된 건물·층 등록")
+    @PutMapping("/{id}/locations") public Summary locations(@PathVariable long id, @Valid @RequestBody LocationsRequest request) {
+        return service.updateLocations(id,request);
+    }
     @Operation(summary = "레이어 복사")
     @ApiResponse(responseCode = "201", description = "생성 완료")
     @PostMapping("/{id}/copy") public ResponseEntity<Summary> copy(@PathVariable long id, @Valid @RequestBody CopyRequest request) {
@@ -56,7 +60,7 @@ public class LayerWorkspaceController {
     }
     @Operation(summary = "레이어 GeoJSON 스냅샷 조회")
     @ApiResponse(responseCode = "200", description = "조회 또는 처리 성공")
-    @GetMapping("/{id}/snapshot") public Snapshot snapshot(@PathVariable long id) { return service.snapshot(id); }
+    @GetMapping("/{id}/snapshot") public Snapshot snapshot(@PathVariable long id, @RequestParam(required=false) Integer protocolVersion) { return service.snapshot(id,protocolVersion); }
     @Operation(summary = "레이어 GeoJSON 스냅샷 저장",
             description = "GeoJSON FeatureCollection과 이미지 변환 정보를 저장합니다. expectedRevision이 현재 revision과 다르면 409를 반환합니다.")
     @ApiResponse(responseCode = "200", description = "조회 또는 처리 성공")
@@ -66,8 +70,9 @@ public class LayerWorkspaceController {
     @ApiResponse(responseCode = "201", description = "생성 완료")
     @PostMapping(path="/{id}/images", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ImageMeta> upload(@PathVariable long id, @RequestParam long expectedRevision,
-                                            @RequestPart("file") MultipartFile file) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(service.uploadImage(id, expectedRevision, file));
+                                            @RequestPart("file") MultipartFile file,
+                                            @RequestParam(required=false) Integer protocolVersion) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.uploadImage(id, expectedRevision, file,protocolVersion));
     }
     @Operation(summary = "레이어 이미지 원본 조회")
     @ApiResponse(responseCode = "200", description = "원본 이미지 바이너리. Content-Type은 업로드한 이미지 형식입니다.",
@@ -82,8 +87,9 @@ public class LayerWorkspaceController {
     @ApiResponse(responseCode = "204", description = "삭제 완료", content = @Content)
     @DeleteMapping("/{layerId}/images/{imageId}")
     public ResponseEntity<Void> deleteImage(@PathVariable long layerId, @PathVariable UUID imageId,
-                                            @RequestParam long expectedRevision) {
-        service.deleteImage(layerId, imageId, expectedRevision); return ResponseEntity.noContent().build();
+                                            @RequestParam long expectedRevision,
+                                            @RequestParam(required=false) Integer protocolVersion) {
+        service.deleteImage(layerId, imageId, expectedRevision,protocolVersion); return ResponseEntity.noContent().build();
     }
     @Operation(summary = "층간 연결 간선 생성", description = "transport는 STAIR 또는 ELEVATOR입니다. 두 레이어의 현재 revision을 전달합니다.")
     @ApiResponse(responseCode = "201", description = "생성 완료")

@@ -2,6 +2,11 @@ package com.honggwart.map.domain.graph.application;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.List;
+import java.util.TreeSet;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import jakarta.persistence.LockModeType;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -30,6 +35,7 @@ public class AdminEdgeService {
     private final EdgeRepository edgeRepository;
     private final NodeRepository nodeRepository;
     private final ApplicationEventPublisher eventPublisher;
+    @PersistenceContext private EntityManager entityManager;
 
     public AdminEdgeService(EdgeRepository edgeRepository,
                             NodeRepository nodeRepository,
@@ -44,14 +50,17 @@ public class AdminEdgeService {
     public Edge saveEdge(Long id, long fromNodeId, long toNodeId, double weight,
                          EdgeType edgeType, boolean indoor, boolean bidirectional,
                          Map<String, Object> properties) {
-        if (id != null) edgeRepository.findById(id).filter(existing -> existing.getLayer() != null)
-                .ifPresent(existing -> { throw new CustomException(ErrorCode.MANAGED_BY_LAYER); });
-        Node fromNode = nodeRepository.findById(fromNodeId)
-                .orElseThrow(() -> new CustomException(
-                        ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + fromNodeId));
-        Node toNode = nodeRepository.findById(toNodeId)
-                .orElseThrow(() -> new CustomException(
-                        ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + toNodeId));
+        TreeSet<Long> endpointIds = new TreeSet<>(List.of(fromNodeId,toNodeId));
+        if (id != null) edgeRepository.findById(id).ifPresent(old -> {
+            endpointIds.add(old.getFromNode().getId()); endpointIds.add(old.getToNode().getId());
+        });
+        Map<Long,Node> locked = lockUnmanagedNodes(endpointIds);
+        if (id != null) edgeRepository.findLockedById(id).ifPresent(existing -> {
+            entityManager.refresh(existing,LockModeType.PESSIMISTIC_WRITE);
+            if (existing.getLayer() != null || !endpointIds.contains(existing.getFromNode().getId())
+                    || !endpointIds.contains(existing.getToNode().getId())) throw new CustomException(ErrorCode.MANAGED_BY_LAYER);
+        });
+        Node fromNode = locked.get(fromNodeId), toNode = locked.get(toNodeId);
 
         return saveEdge(Edge.builder()
                 .id(id)
@@ -72,9 +81,27 @@ public class AdminEdgeService {
 
     @Transactional
     public void deleteEdge(long edgeId) {
-        edgeRepository.findById(edgeId).filter(existing -> existing.getLayer() != null)
-                .ifPresent(existing -> { throw new CustomException(ErrorCode.MANAGED_BY_LAYER); });
+        Edge initial = edgeRepository.findById(edgeId).orElse(null);
+        if (initial == null) return;
+        TreeSet<Long> endpointIds = new TreeSet<>(List.of(initial.getFromNode().getId(),initial.getToNode().getId()));
+        lockUnmanagedNodes(endpointIds);
+        Edge existing = edgeRepository.findLockedById(edgeId).orElse(null);
+        if (existing == null) return;
+        entityManager.refresh(existing,LockModeType.PESSIMISTIC_WRITE);
+        if (existing.getLayer() != null || !endpointIds.contains(existing.getFromNode().getId())
+                || !endpointIds.contains(existing.getToNode().getId())) throw new CustomException(ErrorCode.MANAGED_BY_LAYER);
         edgeRepository.deleteById(edgeId);
         eventPublisher.publishEvent(new GraphChangedEvent());
+    }
+
+    private Map<Long,Node> lockUnmanagedNodes(TreeSet<Long> ids) {
+        Map<Long,Node> result = new LinkedHashMap<>();
+        for (Long id : ids) {
+            Node node = nodeRepository.findLockedById(id).orElseThrow(() -> new CustomException(ErrorCode.NODE_NOT_FOUND));
+            entityManager.refresh(node,LockModeType.PESSIMISTIC_WRITE);
+            if (node.getLayer() != null) throw new CustomException(ErrorCode.MANAGED_BY_LAYER);
+            result.put(id,node);
+        }
+        return result;
     }
 }

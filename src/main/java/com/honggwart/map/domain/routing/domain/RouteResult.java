@@ -42,8 +42,9 @@ public record RouteResult(
      * 경로가 통과한 시설 횟수 — {@code EdgeType}에서 집계한 <b>간선 통과 수</b>다.
      *
      * <p>실내외 경계 통과 횟수는 여기 {@code doors}가 아니라 {@code steps[]}의
-     * ENTER/EXIT_BUILDING 개수로 센다. 경계는 {@code is_indoor}가 바뀌는 지점이고
-     * {@code DOOR} 타입과 항상 일치하지는 않기 때문이다(API.md §2).
+     * ENTER/EXIT_BUILDING은 실내외 전환뿐 아니라 건물과 공용 실내 통로 사이 경계도 나타낸다.
+     * 따라서 실내외 여부는 각 step의 context.indoor를 확인하며, 경계 횟수나 DOOR 타입으로
+     * 추론하지 않는다.
      */
     public record Features(int stairs, int elevators, int doors, int crosswalks) {
     }
