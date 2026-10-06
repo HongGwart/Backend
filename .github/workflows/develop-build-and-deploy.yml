@@ -125,6 +125,8 @@ jobs:
           username: ${{ secrets.EC2_USERNAME }}
           key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
           envs: IMAGE_REFERENCE,ES_IMAGE_REFERENCE
+          # 이미지 다운로드를 포함한 원격 배포 전체 제한 (기본값 10분).
+          command_timeout: 30m
           script: |
             set -eu
             cd ${{ env.DEPLOY_DIR }}
