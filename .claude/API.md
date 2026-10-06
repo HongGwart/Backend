@@ -416,6 +416,68 @@ curl -s "http://localhost:8080/api/route?fromNodeId=1&toNodeId=2&mode=SHORTEST" 
   | jq '.routes[0].from, .routes[0].to'
 ```
 
+## 평면도 기준 꼭짓점 API
+
+프론트엔드가 평면도를 일관된 위치에 표시할 때 사용할 두 기준점을 레이어별로 관리한다.
+좌표는 **EPSG:4326 경위도**이며 픽셀 좌표나 경로 그래프의 노드가 아니다.
+`FLOOR_PLAN` 레이어를 지원하며 C동·A동뿐 아니라 여러 건물·층 소속을 가진 L/J 합본 도면도 동일한 계약을 사용한다.
+`SHARED_PATHS` 레이어에는 기준점을 등록하거나 조회할 수 없다.
+
+### `GET /api/layers/{layerId}/floor-plan-corners`
+
+관리자 키 없이 공개 조회한다. `layerId`는 기존 레이어 식별자다.
+등록되지 않은 기존 도면도 `200`을 반환하며 `imageId: null`, `points: []`로 표현한다.
+등록된 경우 응답은 다음과 같다.
+
+```json
+{
+  "layerId": 12,
+  "revision": 8,
+  "imageId": "46380176-66d8-4b8d-a5c4-121f9fbecc4c",
+  "points": [
+    { "longitude": 126.925123456789, "latitude": 37.551123456789 },
+    { "longitude": 126.926987654321, "latitude": 37.552987654321 }
+  ]
+}
+```
+
+- `points[0]`은 `corner1`, `points[1]`은 `corner2`다. 입력 순서를 그대로 유지하며 좌표를 정렬하거나 바운딩 박스로 바꾸지 않는다.
+- 두 점은 도면 위에서 지정한 기준 꼭짓점이다. 각 종류(C동·A동·L/J 합본)의 층별 도면에서는 같은 물리적 특징을 같은 순서로 선택한다. 서버는 건물 유형을 추측하거나 다른 층의 좌표로 덮어쓰지 않는다.
+- `revision`은 기준점 전용 버전이 아니라 레이어의 전체 편집 버전이다. 응답의 기준점과 revision은 동일한 DB 스냅샷에서 조회한다.
+- 별도로 가져온 그래프 스냅샷보다 revision이 높더라도 클라이언트는 그래프를 다시 읽기 전에 로컬 그래프의 저장 버전만 올려서는 안 된다.
+
+### `POST /api/admin/layers/{layerId}/floor-plan-corners`
+
+관리자 API 키 정책을 따른다(`X-Honggwart-Admin-Key`). 요청은 기존 두 점을 한 번에 교체하는 upsert이며 저장 성공 시 `200`과 GET과 같은 형태의 응답을 반환한다.
+
+```json
+{
+  "expectedRevision": 7,
+  "imageId": "46380176-66d8-4b8d-a5c4-121f9fbecc4c",
+  "points": [
+    { "longitude": 126.925123456789, "latitude": 37.551123456789 },
+    { "longitude": 126.926987654321, "latitude": 37.552987654321 }
+  ]
+}
+```
+
+- 세 필드 모두 필수다. `expectedRevision`은 0 이상의 정수, `imageId`는 현재 레이어에 업로드된 이미지의 UUID다.
+- `points`는 null이 아닌 점 정확히 2개를 포함해야 한다. 경도는 `[-180, 180]`, 위도는 `[-90, 90]`의 유한 숫자이며 동일한 두 점은 거절한다. 배정된 점의 순서와 double 정밀도를 보존한다.
+- 기존 레이어 쓰기와 동일한 행 잠금 아래 revision을 검사하고 저장 성공 시 1 증가시킨다. 오래된 revision은 저장하지 않고 `409`를 반환한다.
+- 일반 GeoJSON 스냅샷 저장은 기준점을 보존한다. 이미지 변환을 저장해도 이미 지정한 지리 좌표를 자동 이동하지 않는다. 도면을 다시 배치한 경우 편집자가 기준점도 다시 지정해야 한다.
+- 지정한 이미지를 삭제하면 기준점도 삭제되어 GET은 미등록 상태가 된다. 다른 이미지 삭제는 기준점을 유지한다. 레이어 삭제 시에도 기준점을 함께 삭제한다.
+- 기존 레이어 복사는 이미지를 복사하지 않으므로 새 레이어에는 기준점을 복사하지 않는다. 이미지를 업로드한 뒤 새로 지정한다.
+- 브라우저 CORS는 기존 관리자 API와 같은 출처 정책(확장 프로그램, 로컬 개발 서버, 지도 편집기)을 사용한다. 공개 조회 경로에는 GET/OPTIONS만 허용한다.
+
+| HTTP | 오류 코드 | 조건 |
+|------|-----------|------|
+| 400 | `INVALID_PARAMETER` | 필수값 누락, 잘못된 JSON·UUID·좌표·점 개수·중복, 다른 레이어 또는 없는 이미지, `SHARED_PATHS` |
+| 401 | `UNAUTHORIZED` | 저장 요청의 관리자 키 누락·불일치(키가 설정된 서버) |
+| 404 | `LAYER_NOT_FOUND` | 레이어가 존재하지 않음 |
+| 409 | `LAYER_CONFLICT` | 저장 요청의 revision이 현재 값과 다름 |
+
+검증: `FloorPlanCornerApiTest`는 공개 조회/관리자 저장, 정확한 두 점 교체, 층별·합본 레이어 독립성, 스냅샷과 revision 충돌, 이미지·레이어 삭제 및 복사, 입력 오류를 실제 PostgreSQL 마이그레이션과 함께 확인한다. `FloorPlanCornerServiceTest`는 비유한 좌표와 부호만 다른 0 좌표의 중복을 검사한다.
+
 ## 참조 (References)
 
 - 라우팅 도메인: [ROUTING.md](ROUTING.md)
