@@ -135,6 +135,8 @@ jobs:
             set -eu
             cd ${{ env.DEPLOY_DIR }}
             echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
+            # 이미지 다운로드 전에 기존 컨테이너를 제거해 메모리를 확보한다. 데이터 볼륨은 보존한다.
+            docker compose -f ${{ env.COMPOSE_FILE }} -p prod down --remove-orphans --timeout 60
             docker pull "$IMAGE_REFERENCE"
             docker pull "$ES_IMAGE_REFERENCE"
             docker compose -f ${{ env.COMPOSE_FILE }} -p prod up -d
