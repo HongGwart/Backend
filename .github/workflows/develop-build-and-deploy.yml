@@ -104,6 +104,8 @@ jobs:
 
       # docker-compose.yml 파일을 EC2에 복사
       - name: Copy docker-compose.yml to EC2 via SSH
+        # 액션 내부 timeout이 제한하지 못하는 SSH 연결 협상 대기까지 포함한다.
+        timeout-minutes: 5
         uses: appleboy/scp-action@v1.0.0
         with:
           host: ${{ secrets.EC2_HOST }}
