@@ -106,6 +106,8 @@ jobs:
 
       # docker-compose.yml 파일을 EC2에 복사
       - name: Copy docker-compose.yml to EC2 via SSH
+        # 액션 내부 timeout이 제한하지 못하는 SSH 연결 협상 대기까지 포함한다.
+        timeout-minutes: 5
         uses: appleboy/scp-action@v1.0.0
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -133,6 +135,8 @@ jobs:
             set -eu
             cd ${{ env.DEPLOY_DIR }}
             echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
+            # 이미지 다운로드 전에 기존 컨테이너를 제거해 메모리를 확보한다. 데이터 볼륨은 보존한다.
+            docker compose -f ${{ env.COMPOSE_FILE }} -p prod down --remove-orphans --timeout 60
             docker pull "$IMAGE_REFERENCE"
             docker pull "$ES_IMAGE_REFERENCE"
             docker compose -f ${{ env.COMPOSE_FILE }} -p prod up -d
