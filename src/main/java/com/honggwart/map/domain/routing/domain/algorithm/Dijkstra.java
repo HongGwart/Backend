@@ -44,7 +44,7 @@ public final class Dijkstra {
      * @param nodePath    지나간 노드 id 열
      * @param edgePath    실제로 통과한 간선 id 열. 길이는 {@code nodePath.size() - 1}이며
      *                    {@code edgePath[i]}가 {@code nodePath[i] → nodePath[i+1]} 구간의 간선이다.
-     * @param totalCost   모드 배수가 적용된 탐색 비용. 엘리베이터는 예상 초 × 보행 속도로 환산한다.
+     * @param totalCost   모드 배수가 적용된 탐색 비용. 계단·엘리베이터는 예상 초 × 보행 속도로 환산한다.
      * @param usedSource  실제로 사용된 출발 노드
      * @param usedTarget  실제로 사용된 도착 노드
      */
@@ -93,7 +93,7 @@ public final class Dijkstra {
             Traversal incoming = incomingElevator(graph, current);
             for (EdgeRef edge : graph.neighbors(current.nodeId())) {
                 double baseWeight = edge.weight();
-                if (edge.edgeType() == EdgeType.ELEVATOR) {
+                if (edge.isVerticalTransport()) {
                     Traversal traversal = Traversal.of(graph, edge, current.nodeId(), edge.toNodeId());
                     baseWeight = TravelTimePolicy.costWeight(incoming, traversal);
                 }

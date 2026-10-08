@@ -12,20 +12,26 @@ public final class TravelTimePolicy {
     private static final double ELEVATOR_WAIT_SECONDS = 30;
     private static final double ELEVATOR_DOOR_SECONDS = 5;
     private static final double ELEVATOR_SECONDS_PER_FLOOR = 4;
+    private static final double STAIR_SECONDS_PER_FLOOR = 16;
 
     private TravelTimePolicy() {}
 
     public static double seconds(Traversal previous, Traversal current) {
-        if (current.edge().edgeType() != EdgeType.ELEVATOR) {
+        if (!current.edge().isVerticalTransport()) {
             return current.edge().weight() / WALKING_SPEED_MPS;
         }
-        double movement;
+        double movement = current.edge().weight() / WALKING_SPEED_MPS;
         if (!current.shared() && current.from().floor() != null && current.to().floor() != null) {
-            movement = Math.abs((long) current.to().floorOrder() - current.from().floorOrder())
-                    * ELEVATOR_SECONDS_PER_FLOOR;
-        } else {
-            // 공용 구간은 층/높이를 추론할 수 없다. 이동 부분만 기존 환산 비용으로 추정한다.
-            movement = current.edge().weight() / WALKING_SPEED_MPS;
+            long floors = Math.abs((long) current.to().floorOrder() - current.from().floorOrder());
+            // 옥외 계단처럼 양 끝의 층 순서값이 같은 계단은 거리 기반 시간을 유지한다.
+            if (floors > 0 || current.edge().edgeType() == EdgeType.ELEVATOR) {
+                movement = floors * (current.edge().edgeType() == EdgeType.STAIR
+                        ? STAIR_SECONDS_PER_FLOOR : ELEVATOR_SECONDS_PER_FLOOR);
+            }
+        }
+        // 공용 구간은 층/높이를 추론하지 않고 기존 거리 기반 이동 시간을 사용한다.
+        if (current.edge().edgeType() == EdgeType.STAIR) {
+            return movement;
         }
         boolean boarding = previous == null || !previous.sameTransportRun(current);
         return movement + (boarding ? ELEVATOR_WAIT_SECONDS + 2 * ELEVATOR_DOOR_SECONDS : 0);
@@ -33,7 +39,7 @@ public final class TravelTimePolicy {
 
     /** 기존 보행 거리 기반 탐색과 단위를 맞춘 비용. 응답의 보행 거리에 더하지 않는다. */
     public static double costWeight(Traversal previous, Traversal current) {
-        return current.edge().edgeType() == EdgeType.ELEVATOR
+        return current.edge().isVerticalTransport()
                 ? seconds(previous, current) * WALKING_SPEED_MPS : current.edge().weight();
     }
 

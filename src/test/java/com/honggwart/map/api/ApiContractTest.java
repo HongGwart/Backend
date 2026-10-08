@@ -252,12 +252,16 @@ class ApiContractTest extends IntegrationTest {
         @DisplayName("meta는 FLOOR_CHANGE에만 나타난다")
         void metaOnlyOnFloorChange() throws Exception {
             mockMvc.perform(get("/api/route")
-                            .param("fromNodeId", String.valueOf(공학관_101호))
+                            .param("fromNodeId", "414")
                             .param("toNodeId", String.valueOf(공학관_501호))
                             .param("mode", "SHORTEST"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.routes[0].steps[?(@.type == 'FLOOR_CHANGE')].meta.transport")
                             .value("STAIR"))
+                    .andExpect(jsonPath("$.routes[0].steps[1].durationSeconds").value(32))
+                    .andExpect(jsonPath("$.routes[0].steps[1].distanceMeters").value(8.0))
+                    .andExpect(jsonPath("$.routes[0].steps[1].polylineRange[0]").value(0))
+                    .andExpect(jsonPath("$.routes[0].steps[1].polylineRange[1]").value(2))
                     .andExpect(jsonPath("$.routes[0].steps[?(@.type == 'DEPART')].meta").isEmpty());
         }
 
@@ -269,7 +273,7 @@ class ApiContractTest extends IntegrationTest {
                             .param("toNodeId", String.valueOf(공학관_501호))
                             .param("mode", "SHORTEST"))
                     .andExpect(status().isOk())
-                    // 시드 경로는 DEPART → WALK → FLOOR_CHANGE(계단) → WALK → ARRIVE다.
+                    // 시드 경로는 DEPART → WALK → FLOOR_CHANGE(엘리베이터) → WALK → ARRIVE다.
                     .andExpect(jsonPath("$.routes[0].steps[2].type").value("FLOOR_CHANGE"))
                     .andExpect(jsonPath("$.routes[0].steps[2].bearing").value(nullValue()))
                     .andExpect(jsonPath("$.routes[0].steps[0].bearing").isNumber());

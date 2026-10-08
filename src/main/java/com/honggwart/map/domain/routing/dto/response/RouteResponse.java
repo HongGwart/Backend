@@ -61,8 +61,8 @@ public record RouteResponse(
     public record SummaryDto(
             @Schema(description = "총 보행 거리(m). 엘리베이터를 제외한 간선 거리의 합이며 계단은 포함한다. 모드별 배수는 적용하지 않는다.")
             double distanceMeters,
-            @Schema(description = "예상 이동 시간(초). 보행 거리/1.2와 엘리베이터 탑승별 시간(대기 30초 + 문 개폐 5초×2 + 층당 4초)의 합을 반올림한다. "
-                    + "층을 비교할 수 없는 엘리베이터는 이동 부분만 weight/1.2로 추정한다. 모드별 배수는 적용하지 않는다.")
+            @Schema(description = "예상 이동 시간(초). 평지 보행 거리/1.2 + 계단 층당 16초 + 엘리베이터 탑승별 시간(대기 30초 + 문 개폐 5초×2 + 층당 4초)의 합을 반올림한다. "
+                    + "층을 비교할 수 없는 구간과 층 순서값이 같은 계단은 이동 부분을 weight/1.2로 추정한다. 모드별 배수는 적용하지 않는다.")
             long durationSeconds,
             @Schema(description = "층 이동 안내 횟수(FLOOR_CHANGE step 수). 1층에서 5층까지 계단으로 한 번에 오르면 1이다.")
             int floorChanges,
@@ -167,8 +167,8 @@ public record RouteResponse(
             Double bearing,
             @Schema(description = "구간의 보행 거리(m). 엘리베이터는 제외하며 계단은 포함한다. 지점 이벤트도 항상 0이다.")
             double distanceMeters,
-            @Schema(description = "구간의 예상 시간(초). 보행은 거리/1.2, 엘리베이터는 연속 탑승마다 대기 30초 + 문 개폐 5초×2 + 층당 4초이다. "
-                    + "층을 비교할 수 없으면 이동 부분만 weight/1.2로 추정한다. 반올림하며 지점 이벤트는 항상 0이다.")
+            @Schema(description = "구간의 예상 시간(초). 평지 보행은 거리/1.2, 계단은 상승·하강 모두 층당 16초, 엘리베이터는 연속 탑승마다 대기 30초 + 문 개폐 5초×2 + 층당 4초이다. "
+                    + "층을 비교할 수 없거나 계단의 층 순서값이 같으면 이동 부분은 weight/1.2다. 반올림하며 지점 이벤트는 항상 0이다.")
             long durationSeconds,
             @Schema(description = "이 step이 덮는 polyline 인덱스 [start, end]. end는 다음 step의 start와 같다. "
                     + "FLOOR_CHANGE는 층 이동만 포함하며 전후 보행은 WALK다. "

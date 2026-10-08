@@ -101,7 +101,7 @@ class ElevatorStepExtractorTest {
             assertThat(steps).extracting(RouteStep::type).containsExactly(StepType.DEPART,
                     StepType.FLOOR_CHANGE, StepType.FLOOR_CHANGE, StepType.ARRIVE);
             assertThat(steps).filteredOn(s -> s.type() == StepType.FLOOR_CHANGE)
-                    .extracting(RouteStep::durationSeconds).containsExactly(52L, second == EdgeType.ELEVATOR ? 48L : 5L);
+                    .extracting(RouteStep::durationSeconds).containsExactly(52L, second == EdgeType.ELEVATOR ? 48L : 32L);
             assertPartition(steps, 2, second == EdgeType.STAIR ? 6 : 0);
         }
     }

@@ -19,10 +19,7 @@ import com.honggwart.map.helper.IntegrationTest;
 /**
  * 시드 그래프에서 모드별 경로가 <b>독립적으로 계산한 기댓값</b>과 일치하는지 검증한다.
  *
- * <p>여기 적힌 경로·비용은 구현을 보고 적은 것이 아니다. V2 시드를 만들 때 ROUTING.md §2
- * 배수표만 적용한 별도 Dijkstra로 먼저 계산해 두고, 그 결과가 나오도록 시드 가중치를 설계했다.
- * 따라서 이 테스트는 구현을 그대로 되읊는 것이 아니라 <b>독립적인 오라클과의 대조</b>다 —
- * 구현이 틀리면 여기서 갈린다.
+ * <p>보행 거리·층별 이동 시간·모드 배수로 계산한 경로 비용을 검증한다.
  */
 class SeedGraphRoutingTest extends IntegrationTest {
 
@@ -56,12 +53,12 @@ class SeedGraphRoutingTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("공학관 101호 → 501호: SHORTEST는 계단(61.2)")
-    void shortestUsesStairsWithinBuilding() {
+    @DisplayName("공학관 101호 → 501호: SHORTEST는 엘리베이터(109.2)")
+    void shortestUsesElevatorForFourFloors() {
         Dijkstra.Result result = route(공학관_101호, 공학관_501호, RoutingMode.SHORTEST);
 
-        assertThat(result.nodePath()).containsExactly(103L, 401L, 411L, 414L, 412L, 413L, 431L, 101L);
-        assertThat(result.totalCost()).isEqualTo(61.2, within(1e-6));
+        assertThat(result.nodePath()).containsExactly(103L, 401L, 411L, 413L, 431L, 101L);
+        assertThat(result.totalCost()).isEqualTo(109.2, within(1e-6));
     }
 
     @Test
@@ -139,7 +136,7 @@ class SeedGraphRoutingTest extends IntegrationTest {
     void edgePathDistinguishesParallelEdges() {
         GraphSnapshot graph = graphRegistry.snapshot();
 
-        Dijkstra.Result stairs = route(공학관_101호, 공학관_501호, RoutingMode.SHORTEST);
+        Dijkstra.Result stairs = route(414L, 공학관_501호, RoutingMode.SHORTEST);
         Dijkstra.Result elevator = route(공학관_101호, 공학관_501호, RoutingMode.STAIR_AVOIDANCE);
 
         assertThat(stairs.edgePath())

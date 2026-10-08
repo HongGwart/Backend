@@ -8,7 +8,7 @@ import com.honggwart.map.domain.routing.domain.RoutingMode;
 /**
  * 모드별 간선 가중치 배수 (ROUTING.md §2).
  *
- * <p>입력 비용은 보행 거리 또는 TravelTimePolicy가 계산한 엘리베이터 시간 × 보행 속도이며,
+ * <p>입력 비용은 평지 보행 거리 또는 TravelTimePolicy가 계산한 층 이동 시간 × 보행 속도이며,
  * 여기서 반환한 배수를 곱한 값이 탐색 비용이 된다.
  * <b>상수는 이 클래스 한 곳에서만 관리한다</b> — 튜닝 지점이 흩어지면 모드 동작을 바꿀 때
  * 어디를 고쳐야 하는지 알 수 없게 된다.

@@ -77,15 +77,15 @@ class DijkstraTest {
     }
 
     @Test
-    @DisplayName("평행 간선: SHORTEST는 계단(16×1.2=19.2)을 고르고 edgePath가 그것을 가리킨다")
-    void parallelEdgesShortestPicksStair() {
+    @DisplayName("평행 간선: 1→5층 SHORTEST는 계단 64초보다 짧은 엘리베이터 56초를 고른다")
+    void parallelEdgesShortestPicksElevatorForFourFloors() {
         Dijkstra.Result result = Dijkstra
                 .search(parallelStairAndElevator(), List.of(1L), List.of(3L), RoutingMode.SHORTEST)
                 .orElseThrow();
 
         assertThat(result.nodePath()).containsExactly(1L, 2L, 3L);
-        assertThat(result.edgePath()).containsExactly(101L, 201L);
-        assertThat(result.totalCost()).isEqualTo(10 + 16 * 1.2, within(1e-9));
+        assertThat(result.edgePath()).containsExactly(101L, 202L);
+        assertThat(result.totalCost()).isEqualTo(10 + 56 * 1.2, within(1e-9));
     }
 
     @Test

@@ -89,15 +89,16 @@ class SeedStepExtractionTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("건물 내 층 이동은 연속 계단이 하나의 FLOOR_CHANGE로 묶인다 (1층 → 5층)")
+    @DisplayName("건물 내 층 이동은 연속 계단이 하나의 FLOOR_CHANGE로 묶인다 (3층 → 5층)")
     void stairsWithinBuildingMergeIntoSingleFloorChange() {
-        List<RouteStep> steps = stepsFor(공학관_101호, 101L, RoutingMode.SHORTEST);
+        List<RouteStep> steps = stepsFor(414L, 101L, RoutingMode.SHORTEST);
 
-        // 411 → 414 → 412 → 413 은 STAIR 3개지만 안내는 하나여야 한다.
+        // 414 → 412 → 413 은 STAIR 2개지만 안내는 하나여야 한다.
         List<RouteStep> floorChanges = steps.stream()
                 .filter(step -> step.type() == StepType.FLOOR_CHANGE).toList();
         assertThat(floorChanges).hasSize(1);
-        assertThat(floorChanges.getFirst().meta().fromFloor()).isEqualTo("1");
+        assertThat(floorChanges.getFirst().durationSeconds()).isEqualTo(32);
+        assertThat(floorChanges.getFirst().meta().fromFloor()).isEqualTo("3");
         assertThat(floorChanges.getFirst().meta().toFloor()).isEqualTo("5");
         assertThat(floorChanges.getFirst().meta().transport()).isEqualTo(EdgeType.STAIR);
         assertThat(floorChanges.getFirst().instruction()).isEqualTo("계단으로 5층까지 올라가세요");

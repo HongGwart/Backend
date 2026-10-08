@@ -80,7 +80,7 @@ class ElevatorTimeRoutingTest {
                 List.of(edge(11, 1, 2, 40, EdgeType.STAIR, true),
                         edge(12, 1, 2, 3, EdgeType.ELEVATOR, true),
                         edge(13, 2, 3, 6, EdgeType.ELEVATOR, true)));
-        // 3층까지는 계단 48 < 엘리베이터 52.8이지만, 계단 도착 후에는 탑승 비용 40초가 다시 필요하다.
+        // 3층까지는 계단 23.04 < 엘리베이터 52.8이지만, 계단 도착 후에는 탑승 비용 40초가 다시 필요하다.
         Dijkstra.Result result = route(graph, 1, 3, RoutingMode.SHORTEST);
         assertThat(result.edgePath()).containsExactly(12L, 13L);
         assertThat(result.totalCost()).isCloseTo(62.4, within(1e-9));
