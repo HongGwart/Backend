@@ -45,10 +45,10 @@ class SeedStepExtractionTest extends IntegrationTest {
 
         // 경로: 103 → 401 → 12(후문) → 307 → 309 → 305 → 31(정문) → 601 → 201
         assertThat(steps).extracting(RouteStep::type).containsExactly(
-                StepType.DEPART,
-                StepType.EXIT_BUILDING,   // 후문(12)에서 실내 → 실외
-                StepType.TURN_RIGHT,      // 305에서 북북동(19°) → 동(90°), Δ=+71°
-                StepType.ENTER_BUILDING,  // 학생회관 정문(31)에서 실외 → 실내
+                StepType.DEPART, StepType.WALK,
+                StepType.EXIT_BUILDING, StepType.WALK,   // 후문(12)에서 실내 → 실외
+                StepType.TURN_RIGHT, StepType.WALK, // 305에서 북북동(19°) → 동(90°), Δ=+71°
+                StepType.ENTER_BUILDING, StepType.WALK, // 학생회관 정문(31)에서 실외 → 실내
                 StepType.ARRIVE);
     }
 
@@ -78,12 +78,12 @@ class SeedStepExtractionTest extends IntegrationTest {
         List<RouteStep> steps = stepsFor(공학관_101호, 학생회관_카페, RoutingMode.INDOOR_PREFERRED);
 
         // 경로: 103 → 401 → 601 → 201 (전 구간 실내)
-        assertThat(steps).extracting(RouteStep::type).containsExactly(StepType.DEPART,
-                StepType.EXIT_BUILDING, StepType.ENTER_BUILDING, StepType.ARRIVE);
+        assertThat(steps).extracting(RouteStep::type).containsExactly(StepType.DEPART, StepType.WALK,
+                StepType.EXIT_BUILDING, StepType.WALK, StepType.ENTER_BUILDING, StepType.WALK, StepType.ARRIVE);
         assertThat(steps).allSatisfy(step -> assertThat(step.context().indoor()).isTrue());
-        assertThat(steps.get(1).context().buildingNodeId()).isNull();
-        assertThat(steps.get(1).instruction()).isEqualTo("공학관에서 공용 통로로 이동하세요");
-        assertThat(steps.get(2).context().buildingName()).isEqualTo("학생회관");
+        assertThat(steps.get(2).context().buildingNodeId()).isNull();
+        assertThat(steps.get(2).instruction()).isEqualTo("공학관에서 공용 통로로 이동하세요");
+        assertThat(steps.get(4).context().buildingName()).isEqualTo("학생회관");
         assertThat(steps.getFirst().context().indoor()).isTrue();
         assertThat(steps.getFirst().road()).isEqualTo("공학관 1층 중앙복도");
     }

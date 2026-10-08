@@ -22,12 +22,10 @@ import com.honggwart.map.domain.routing.domain.graph.GraphSnapshot;
  * 노드 자체로 실내·실외를 단정하지 않는다.
  *
  * <h2>step은 경로를 빈틈없이 분할한다</h2>
- * 각 step의 {@code polylineRange}는 자기 이벤트 지점에서 <b>다음 이벤트 지점까지</b>이며,
- * 인접한 step끼리 끝 인덱스를 공유한다. 그래야 step들의 {@code distanceMeters} 합이 전체 거리와
- * 같아진다. ROUTING.md 검증 항목 "직선 경로(3개 노드, 회전 없음) → step 2개"가 성립하려면
- * DEPART가 도착 직전까지의 거리를 안고 있어야 하므로, 이 분할 방식이 요구된다.
- * (API.md §2 예시의 DEPART는 {@code [0,0]}으로 그려져 있으나, 그 표기를 따르면 첫 구간의 거리가
- * 어느 step에도 속하지 않아 합이 맞지 않는다. 문서의 계산 규칙 쪽을 따랐다.)
+ * 출발·도착·회전·건물 출입은 {@code [i, i]}인 지점 이벤트로 거리와 시간이 0이다.
+ * 실제 이동은 {@code WALK} 또는 {@code FLOOR_CHANGE}가 담는다. 층 이동의 끝은 마지막
+ * 수직 간선의 도착 지점이며, 안내 지점과 층 이동 사이의 보행은 WALK로 채운다.
+ * 인접한 step끼리 끝 인덱스를 공유하고, step 거리 합은 경로 전체 거리와 같다.
  *
  * <h2>FLOOR_CHANGE는 층 변화가 아니라 이동 수단으로 판정한다</h2>
  * 실외(0)와 지상 출입구(1)는 floor가 다르므로 "인접 노드의 floor 변화"를 그대로 쓰면 건물에
@@ -66,10 +64,10 @@ public final class StepExtractor {
         events.add(new Event(0, StepType.DEPART, null));
         events.addAll(transitionAndTurnEvents(graph, nodePath, segments));
         events.add(new Event(nodeCount - 1, StepType.ARRIVE, null));
-        events.addAll(floorChangeEvents(segments, events));
+        events.addAll(floorChangeEvents(segments));
 
         events.sort(Comparator.comparingInt(Event::index).thenComparingInt(event -> eventPriority(event.type())));
-        return buildSteps(graph, nodePath, edgePath, segments, events);
+        return buildSteps(graph, nodePath, edgePath, segments, withWalkingEvents(events));
     }
 
     private static int eventPriority(StepType type) {
@@ -81,6 +79,19 @@ public final class StepExtractor {
             case WALK, TURN_LEFT, TURN_RIGHT -> 4;
             case ARRIVE -> 5;
         };
+    }
+
+    /** 지점 이벤트와 층 이동 사이의 실제 보행 구간만 채운다. 같은 지점 사이에는 WALK가 없다. */
+    private static List<Event> withWalkingEvents(List<Event> events) {
+        List<Event> result = new ArrayList<>();
+        for (int i = 0; i < events.size(); i++) {
+            Event event = events.get(i);
+            result.add(event);
+            if (i + 1 < events.size() && event.endIndex() < events.get(i + 1).index()) {
+                result.add(new Event(event.endIndex(), StepType.WALK, null, events.get(i + 1).index()));
+            }
+        }
+        return result;
     }
 
     /** 진행 방향의 두 끝점으로 해석한다. edgesById에는 항상 저장된 정방향 간선이 있다. */
@@ -132,9 +143,9 @@ public final class StepExtractor {
      * 하나여야 한다. 간선마다 step을 만들면 "2층까지", "3층까지"가 줄줄이 나온다.
      * 수단·건물·실내 여부·진행 방향이 바뀌면 묶지 않는다. 같은 건물의 엘리베이터는
      * 층별 소유 레이어가 달라도 한 번의 탑승으로 묶고, 그 밖에는 소유 레이어도 비교한다.
-     * 엘리베이터 하차 후에는 보행 이벤트를 추가해 수직 이동의 범위를 하차 지점에서 끝낸다.
+     * 층 이동의 끝 인덱스를 저장해 이후 보행이 이 단계에 포함되지 않게 한다.
      */
-    private static List<Event> floorChangeEvents(List<Segment> segments, List<Event> boundaryEvents) {
+    private static List<Event> floorChangeEvents(List<Segment> segments) {
         List<Event> events = new ArrayList<>();
         int index = 0;
         while (index < segments.size()) {
@@ -160,14 +171,7 @@ public final class StepExtractor {
                         from.floorOrder(), to.floorOrder(), edge.edgeType());
             }
             if (meta != null) {
-                events.add(new Event(index, StepType.FLOOR_CHANGE, meta));
-                int landing = runEnd + 1;
-                if (edge.edgeType() == EdgeType.ELEVATOR && landing < segments.size()
-                        && !segments.get(landing).edge().isVerticalTransport()
-                        && boundaryEvents.stream().noneMatch(event -> event.index() == landing)) {
-                    // 출입·회전·도착이 이미 경계를 나누면 그 안내를 사용하고 0거리 WALK를 만들지 않는다.
-                    events.add(new Event(landing, StepType.WALK, null));
-                }
+                events.add(new Event(index, StepType.FLOOR_CHANGE, meta, runEnd + 1));
             }
             index = runEnd + 1;
         }
@@ -218,6 +222,10 @@ public final class StepExtractor {
             if (incoming.indoor() || outgoing.indoor()) {
                 continue;
             }
+            // 수직 이동에는 평면 진행 방향이 없다. 층 이동 중간에 가짜 회전 이벤트를 만들지 않는다.
+            if (incoming.isVerticalTransport() || outgoing.isVerticalTransport()) {
+                continue;
+            }
             double delta = BearingCalculator.turnDelta(
                     graph.node(nodePath.get(i - 1)),
                     graph.node(nodePath.get(i)),
@@ -235,10 +243,9 @@ public final class StepExtractor {
     private static List<RouteStep> buildSteps(GraphSnapshot graph, List<Long> nodePath,
                                               List<Long> edgePath, List<Segment> segments, List<Event> events) {
         List<RouteStep> steps = new ArrayList<>(events.size());
-        for (int k = 0; k < events.size(); k++) {
-            Event event = events.get(k);
+        for (Event event : events) {
             int start = event.index();
-            int end = (k + 1 < events.size()) ? events.get(k + 1).index() : nodePath.size() - 1;
+            int end = event.endIndex();
 
             double distance = 0;
             for (int e = start; e < end; e++) {
@@ -388,7 +395,9 @@ public final class StepExtractor {
                 case ENTER_BUILDING -> enterBuilding(segments.get(event.index()));
                 case EXIT_BUILDING -> exitBuilding(segments.get(event.index() - 1), segments.get(event.index()));
                 case FLOOR_CHANGE -> floorChange(event.meta());
-                case WALK -> "엘리베이터에서 내려 이동하세요";
+                case WALK -> event.index() > 0
+                        && segments.get(event.index() - 1).edge().edgeType() == EdgeType.ELEVATOR
+                        ? "엘리베이터에서 내려 이동하세요" : "경로를 따라 걸어가세요";
                 case TURN_LEFT -> "좌회전 후 직진하세요";
                 case TURN_RIGHT -> "우회전 후 직진하세요";
             };
@@ -454,7 +463,10 @@ public final class StepExtractor {
         }
     }
 
-    private record Event(int index, StepType type, RouteStep.FloorChangeMeta meta) {
+    private record Event(int index, StepType type, RouteStep.FloorChangeMeta meta, int endIndex) {
+        private Event(int index, StepType type, RouteStep.FloorChangeMeta meta) {
+            this(index, type, meta, index);
+        }
     }
 
     private record Segment(EdgeRef edge, GraphNode from, GraphNode to, GraphNode building, boolean shared) {

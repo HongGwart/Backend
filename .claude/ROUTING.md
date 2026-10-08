@@ -105,7 +105,7 @@ public enum RoutingMode { SHORTEST, INDOOR_PREFERRED, STAIR_AVOIDANCE }
 | ENTER_BUILDING | 진입 간선 `is_indoor=false` → 진출 간선 `is_indoor=true` | "건물 안으로 들어가세요" |
 | EXIT_BUILDING | 진입 간선 `is_indoor=true` → 진출 간선 `is_indoor=false` | "건물 밖으로 나가세요" |
 | FLOOR_CHANGE | 계단·엘리베이터 간선의 연속 구간 시작 | "계단으로 {n}층까지 올라가세요" / "엘리베이터로 {n}층까지 내려가세요" — `edge_type`으로 transport 결정. 공용 구간은 층·방향 없이 안내 |
-| WALK | 엘리베이터 하차 후 보행 시작 | "엘리베이터에서 내려 이동하세요" — 같은 지점에 출입·회전·도착 안내가 있으면 추가하지 않음 |
+| WALK | 출발 후·층 이동 후·안내 지점 사이의 보행 | "경로를 따라 걸어가세요" / 엘리베이터 직후 "엘리베이터에서 내려 이동하세요" |
 | TURN_LEFT | 진입·진출 간선이 **둘 다** `is_indoor=false` && Δ ≤ -τ | "좌회전 후 직진하세요" |
 | TURN_RIGHT | 진입·진출 간선이 **둘 다** `is_indoor=false` && Δ ≥ +τ | "우회전 후 직진하세요" |
 | ARRIVE | 경로 끝 (목적지 노드) | "{node.display_name}에 도착했습니다" (도착 ENTRANCE 노드의 name 포함) |
@@ -119,7 +119,7 @@ public enum RoutingMode { SHORTEST, INDOOR_PREFERRED, STAIR_AVOIDANCE }
 **실내 회전 무시 규칙**
 
 - 회전이 감지된 노드에서 진입 간선 또는 진출 간선 중 **하나라도 `is_indoor=true`이면** TURN_LEFT/RIGHT step을 **생성하지 않는다**. 실내 복도의 회전은 사용자에게 노출하지 않는다([SPEC_ALIGNMENT.md §5-2](SPEC_ALIGNMENT.md#5-source-간-불일치--확정-설계와의-충돌)에서 미제공으로 확정).
-- 즉 회전 step은 **양쪽 간선이 모두 실외일 때만** 생성된다. 실내외 경계 노드에서의 회전도 생성하지 않는데, 그 지점은 이미 `ENTER_BUILDING`/`EXIT_BUILDING`으로 안내되므로 회전 지시를 겹쳐 줄 필요가 없다.
+- 즉 회전 step은 **양쪽 간선이 모두 실외의 수평 이동일 때만** 생성된다. 계단·엘리베이터 간선의 평면 방위는 정의되지 않으므로 수직 이동 중간이나 바로 앞뒤에 회전 이벤트를 만들지 않는다. 실내외 경계 노드에서의 회전도 생성하지 않는데, 그 지점은 이미 `ENTER_BUILDING`/`EXIT_BUILDING`으로 안내되므로 회전 지시를 겹쳐 줄 필요가 없다.
 
 **방위각 계산**
 
@@ -137,7 +137,9 @@ public enum RoutingMode { SHORTEST, INDOOR_PREFERRED, STAIR_AVOIDANCE }
 
 같은 건물 안에서 같은 방향으로 연속되는 엘리베이터는 층별 간선 소유 레이어가 달라도 하나의 `FLOOR_CHANGE`로 묶는다. 수단·건물·실내 여부·공용 구간 여부·진행 방향이 바뀌거나 보행 구간이 끼면 분리한다. 계단·공용 구간 등은 기존대로 소유 레이어 경계도 유지한다.
 
-엘리베이터 `FLOOR_CHANGE`는 하차 지점에서 끝나며 이후 보행은 별도의 `WALK`로 나눈다. 하차 지점에 출입·회전·도착 이벤트가 이미 있으면 그 이벤트가 경계를 나누므로 `WALK`를 중복 생성하지 않는다. 따라서 거리 합과 polyline의 연속성을 유지하면서 하차 후 복도 거리가 엘리베이터 단계에 포함되지 않는다.
+출발·도착·회전·건물 출입은 `[i,i]`, 거리·시간 0인 지점 이벤트다. 실제 이동은 `WALK`와 `FLOOR_CHANGE`만 담는다. `FLOOR_CHANGE`는 계단·엘리베이터 이동의 끝 지점에서 끝나고 그 전후 및 이벤트 사이의 보행은 `WALK`로 채운다. 이벤트가 같은 지점에 연달아 있으면 빈 `WALK`를 넣지 않는다. 따라서 모든 step의 range가 빈틈·중복 없이 이어지고 거리 합은 경로 총 거리와 같다.
+
+예: `DEPART` → `WALK` → `FLOOR_CHANGE` → `WALK` → `ARRIVE`. 출발 즉시 엘리베이터에 타면 첫 WALK가 없고, 출발지와 목적지가 같으면 DEPART/ARRIVE만 반환한다.
 
 **step 부가 필드 (API 계약 보강)**
 
@@ -213,12 +215,12 @@ List<RouteResult> route(long fromNodeId, long toNodeId, Set<RoutingMode> modes):
 - `DijkstraTest`: 손으로 만든 5~7노드 그래프에서 최단 경로의 순서·총 가중치 정확성.
 - `WeightPolicyTest`: 동일 그래프에서 3가지 모드가 서로 다른 경로(또는 동일한 경로일 경우 가중치 차이)를 선택하는지.
 - `StepExtractorTest`:
-  - 직선 경로(3개 노드, 회전 없음) → step 2개 (DEPART, ARRIVE).
+  - 직선 경로(3개 노드, 회전 없음) → DEPART(0m), WALK(전체 보행), ARRIVE(0m).
   - 실외 좌회전 1회(양쪽 간선 `is_indoor=false`) → TURN_LEFT 1개 + DEPART/ARRIVE.
   - 실내 좌회전 1회(양쪽 간선 `is_indoor=true`) → TURN_LEFT **미생성** (DEPART/ARRIVE만).
   - **경계 회전**: 진입 간선 실외 + 진출 간선 실내에서 Δ ≥ τ → TURN **미생성**, ENTER_BUILDING만 생성.
   - 1층→5층 엘리베이터 → FLOOR_CHANGE.meta.transport=ELEVATOR. 같은 건물의 층별 소유 레이어가 달라도 한 번의 탑승으로 묶임.
-  - 엘리베이터 이후 보행 → FLOOR_CHANGE는 하차 지점까지, WALK는 이후 보행만 포함. 상승·하강·하차 즉시 도착·공용 구간 및 건물 경계 검증.
+  - 계단·엘리베이터 전후 보행 → FLOOR_CHANGE는 층 이동만, WALK는 전후 보행만 포함. 상승·하강·하차 즉시 도착·공용 구간 및 건물 경계 검증.
   - 완만한 곡선(5개 노드, 각 Δ < τ) → 회전 step 0개, polylineRange로 흡수 확인.
 - `SymbolicNodeTest`: **`node_type = SYMBOLIC` 노드가 `GraphRegistry` 인접 리스트에 존재하지 않는지.** 공학관 SYMBOLIC 노드를 경유하는 정문 → 후문 경로가 생성되지 않고, 실제 간선을 따라 도는 경로가 나오는지(0비용 관통 방지). SYMBOLIC 노드를 목적지로 검색했을 때 도착 집합이 ENTRANCE 자손들로 산출되는지, ENTRANCE 자손이 없을 때 폴백이 동작하는지. 간선이 없는 교외 상점 노드를 목적지로 주면 전 모드 실패로 빈 목록이 되는지.
 - `EdgeIndoorTest`: 실외 간선 → 실내 간선 전이에서 ENTER_BUILDING, 역방향에서 EXIT_BUILDING이 정확히 1개씩 생성되는지. `polyline[i].indoor`가 `edgePath[i].is_indoor`와 일치하고 마지막 점이 직전 값을 복사하는지. **옥외 계단**(`edge_type=STAIR` && `is_indoor=false`)이 실내로 오분류되지 않는지.
@@ -237,7 +239,7 @@ List<RouteResult> route(long fromNodeId, long toNodeId, Set<RoutingMode> modes):
 Figma 시안과 본 문서가 어긋나던 3건은 **모두 확정되었다**(2026-07-30). 상세는 [SPEC_ALIGNMENT.md §5](SPEC_ALIGNMENT.md#5-source-간-불일치--확정-설계와의-충돌).
 
 - ✅ **다중 경로 후보 — 수용.** `RouteService`가 모드별 후보를 목록으로 반환한다(§6). 계약은 [API.md](API.md) §2 `routes[]`.
-- ✅ **실내 회전 지시 — 미제공으로 확정.** §5 실내 회전 무시 규칙을 그대로 유지한다. `TURN_LEFT`/`TURN_RIGHT`는 진입·진출 간선이 **둘 다 실외**(`edge.is_indoor = false`)일 때만 생성하며, Figma `길 안내_걷기`의 "엘리베이터에서 내려 왼쪽 복도로 30m 이동" 같은 실내 회전 문구는 백엔드가 만들지 않는다. 실내 구간은 전환 step(`FLOOR_CHANGE`/`ENTER_BUILDING`/`EXIT_BUILDING`), 엘리베이터 하차 후 `WALK`, `road`(복도명)·거리로 안내한다.
+- ✅ **실내 회전 지시 — 미제공으로 확정.** §5 실내 회전 무시 규칙을 그대로 유지한다. `TURN_LEFT`/`TURN_RIGHT`는 진입·진출 간선이 **둘 다 실외**(`edge.is_indoor = false`)일 때만 생성하며, Figma `길 안내_걷기`의 "엘리베이터에서 내려 왼쪽 복도로 30m 이동" 같은 실내 회전 문구는 백엔드가 만들지 않는다. 실내 구간은 층 이동 구간(`FLOOR_CHANGE`), 건물 출입 이벤트(`ENTER_BUILDING`/`EXIT_BUILDING`), 보행 구간(`WALK`), `road`(복도명)·거리로 안내한다.
 - ✅ **현재 위치 출발 — 미제공으로 확정.** 출발·도착은 `nodeId`로만 지정한다. 좌표를 출발점으로 받는 파라미터는 두지 않으며, [../DRAFT.md](../DRAFT.md) §1.1의 실시간 위치 비대상 선언이 유효하다. Figma `marker_user point`에 대응하는 계약은 없다.
 
 미결로 남은 것은 경로 요약의 **`실내 40%`** 지표와 **연결통로(구름다리)** 표현뿐이다. 전자는 `summary.features`에 없고, 후자는 `EdgeType`에 대응 종류가 없다([SPEC_ALIGNMENT.md §4-9, §5-4](SPEC_ALIGNMENT.md#4-미반영-항목-백로그)).

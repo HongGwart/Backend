@@ -124,52 +124,87 @@ GET /api/route?fromNodeId=103&toNodeId=201&mode=SHORTEST
       { "lat": 37.55175, "lng": 126.9265,  "floor": "1", "floorOrder": 1, "indoor": true  }
     ],
 
-    // (2) 안내용 step — 의미 있는 지점만. 각 step은 표시할 지도 context를 보유
+    // (2) 지점 이벤트는 0m, 실제 보행은 WALK. 각 step은 지도 context를 보유
     "steps": [
     {
       "type": "DEPART",
       "instruction": "공학관 101호에서 출발합니다",
       "lat": 37.551, "lng": 126.9254, "bearing": 292.8,
+      "distanceMeters": 0.0, "durationSeconds": 0,
+      "polylineRange": [0, 0],
+      "context": {"indoor": true, "buildingNodeId": 1, "buildingName": "공학관", "floor": "1", "floorOrder": 1},
+      "road": "공학관 1층 중앙복도", "landmark": null
+    },
+    {
+      "type": "WALK",
+      "instruction": "경로를 따라 걸어가세요",
+      "lat": 37.551, "lng": 126.9254, "bearing": 292.8,
       "distanceMeters": 54.0, "durationSeconds": 45,
       "polylineRange": [0, 2],
-      "context": { "indoor": true, "buildingNodeId": 1, "buildingName": "공학관", "floor": "1", "floorOrder": 1 },
+      "context": {"indoor": true, "buildingNodeId": 1, "buildingName": "공학관", "floor": "1", "floorOrder": 1},
       "road": "공학관 1층 중앙복도", "landmark": null
     },
     {
       "type": "EXIT_BUILDING",
       "instruction": "건물 밖으로 나가세요",
       "lat": 37.551, "lng": 126.9257, "bearing": 38.4,
+      "distanceMeters": 0.0, "durationSeconds": 0,
+      "polylineRange": [2, 2],
+      "context": {"indoor": false, "buildingNodeId": null, "buildingName": null, "floor": null, "floorOrder": 0},
+      "road": "캠퍼스 보행로", "landmark": null
+    },
+    {
+      "type": "WALK",
+      "instruction": "경로를 따라 걸어가세요",
+      "lat": 37.551, "lng": 126.9257, "bearing": 38.4,
       "distanceMeters": 85.0, "durationSeconds": 71,
       "polylineRange": [2, 5],
-      // 출입구와 실외 노드를 잇는 간선은 공용 구간이라 층을 특정하지 않는다 (다음 TURN_RIGHT도 같다)
-      "context": { "indoor": false, "buildingNodeId": null, "buildingName": null, "floor": null, "floorOrder": 0 },
+      "context": {"indoor": false, "buildingNodeId": null, "buildingName": null, "floor": null, "floorOrder": 0},
       "road": "캠퍼스 보행로", "landmark": null
     },
     {
       "type": "TURN_RIGHT",
       "instruction": "우회전 후 직진하세요",
       "lat": 37.5517, "lng": 126.9261, "bearing": 90.0,
+      "distanceMeters": 0.0, "durationSeconds": 0,
+      "polylineRange": [5, 5],
+      "context": {"indoor": false, "buildingNodeId": null, "buildingName": null, "floor": null, "floorOrder": 0},
+      "road": "캠퍼스 보행로", "landmark": null
+    },
+    {
+      "type": "WALK",
+      "instruction": "경로를 따라 걸어가세요",
+      "lat": 37.5517, "lng": 126.9261, "bearing": 90.0,
       "distanceMeters": 9.0, "durationSeconds": 8,
       "polylineRange": [5, 6],
-      "context": { "indoor": false, "buildingNodeId": null, "buildingName": null, "floor": null, "floorOrder": 0 },
+      "context": {"indoor": false, "buildingNodeId": null, "buildingName": null, "floor": null, "floorOrder": 0},
       "road": "캠퍼스 보행로", "landmark": null
     },
     {
       "type": "ENTER_BUILDING",
       "instruction": "학생회관 안으로 들어가세요",
       "lat": 37.5517, "lng": 126.9262, "bearing": 90.0,
+      "distanceMeters": 0.0, "durationSeconds": 0,
+      "polylineRange": [6, 6],
+      "context": {"indoor": true, "buildingNodeId": 3, "buildingName": "학생회관", "floor": "1", "floorOrder": 1},
+      "road": null, "landmark": null
+    },
+    {
+      "type": "WALK",
+      "instruction": "경로를 따라 걸어가세요",
+      "lat": 37.5517, "lng": 126.9262, "bearing": 90.0,
       "distanceMeters": 29.0, "durationSeconds": 24,
       "polylineRange": [6, 8],
-      "context": { "indoor": true, "buildingNodeId": 3, "buildingName": "학생회관", "floor": "1", "floorOrder": 1 },
+      "context": {"indoor": true, "buildingNodeId": 3, "buildingName": "학생회관", "floor": "1", "floorOrder": 1},
       "road": null, "landmark": null
     },
     {
       "type": "ARRIVE",
       "instruction": "학생회관 카페에 도착했습니다",
-      "lat": 37.55175, "lng": 126.9265, "bearing": 57.8,   // 직전 구간 방위를 복사한다
+      "lat": 37.55175, "lng": 126.9265, "bearing": 57.8,
       "distanceMeters": 0.0, "durationSeconds": 0,
       "polylineRange": [8, 8],
-      "context": { "indoor": true, "buildingNodeId": 3, "buildingName": "학생회관", "floor": "1", "floorOrder": 1 },
+      "context": {"indoor": true, "buildingNodeId": 3, "buildingName": "학생회관", "floor": "1", "floorOrder": 1},
       "road": "학생회관 1층 복도", "landmark": null
     }
     ]
@@ -187,12 +222,11 @@ GET /api/route?fromNodeId=103&toNodeId=201&mode=SHORTEST
 {
   "type": "FLOOR_CHANGE",
   "instruction": "계단으로 5층까지 올라가세요",
-  "lat": 37.5511, "lng": 126.92535,
-  "bearing": null,                    // 수직 이동에는 수평 방위가 없다
-  "distanceMeters": 34.0, "durationSeconds": 28,
-  "polylineRange": [2, 7],
-  "context": { "indoor": true, "buildingNodeId": 1, "buildingName": "공학관", "floor": "5", "floorOrder": 5 },
-  "meta": { "fromFloor": "1", "toFloor": "5", "fromFloorOrder": 1, "toFloorOrder": 5, "transport": "STAIR" },
+  "lat": 37.5511, "lng": 126.92535, "bearing": null,
+  "distanceMeters": 16.0, "durationSeconds": 13,
+  "polylineRange": [2, 5],
+  "context": {"indoor": true, "buildingNodeId": 1, "buildingName": "공학관", "floor": "5", "floorOrder": 5},
+  "meta": {"fromFloor": "1", "toFloor": "5", "fromFloorOrder": 1, "toFloorOrder": 5, "transport": "STAIR"},
   "road": null, "landmark": null
 }
 ```
@@ -260,9 +294,10 @@ Naver `summary.ways[]`에 대응하되, 노드 id 기반이라 검색·상세 AP
 
 **필드 의미 — steps**
 
-- `distanceMeters` / `durationSeconds`: 해당 step의 `polylineRange` 구간 edge들의 거리/시간 합.
-- `polylineRange = [startIndex, endIndex]`: 해당 step이 덮는 polyline 인덱스 구간. 곡선은 단일 step의 range 안에 흡수됨. 끝 인덱스는 다음 step의 시작 인덱스와 같다. **`DEPART`도 다음 이벤트 지점까지 덮으므로 `[0,0]`이 아니고 거리도 0이 아니다** — 그래야 step들의 `distanceMeters` 합이 총 거리와 같아진다.
-  - 한 지점에서 step이 여러 개 생기면(건물에 들어서자마자 계단을 오르는 경우의 `ENTER_BUILDING` → `FLOOR_CHANGE` 등) 앞 step은 `[i, i]`이고 거리는 0이다. 같은 지점의 순서는 `DEPART` → `EXIT_BUILDING` → `ENTER_BUILDING` → `FLOOR_CHANGE` → `WALK`/`TURN_*` → `ARRIVE`다. `WALK`는 해당 지점에 다른 안내가 없을 때만 생성한다.
+- `distanceMeters` / `durationSeconds`: `WALK`·`FLOOR_CHANGE`는 구간 간선의 거리 합과 그 거리를 1.2m/s로 나눈 반올림 시간이다. 출발·도착·회전·건물 출입 이벤트는 항상 거리·시간이 0이다.
+- `polylineRange = [startIndex, endIndex]`: 이동 구간을 나타내며, 모든 인접 step의 끝 인덱스는 다음 step의 시작 인덱스와 같다. **`DEPART`는 `[0,0]`, `ARRIVE`는 `[마지막,마지막]`**이다. `TURN_*`·`ENTER_BUILDING`·`EXIT_BUILDING`도 `[i,i]`인 지점 이벤트다. 실제 거리는 `WALK`와 `FLOOR_CHANGE`가 나눠 담으므로 step 거리 합이 총 거리와 일치한다.
+  - 같은 지점의 이벤트 순서는 `DEPART` → `EXIT_BUILDING` → `ENTER_BUILDING` → `TURN_*`이며, 실제 이동이 있으면 이어서 `WALK` 또는 `FLOOR_CHANGE`가 나온다. 목적지에는 `ARRIVE`만 남는다. 이동할 간선이 없는 빈 `WALK`는 생성하지 않는다.
+  - 예: 실외 회전은 `WALK` → `TURN_RIGHT`(0m) → `WALK`, 건물 진입은 `WALK` → `ENTER_BUILDING`(0m) → `WALK`로 표현한다. 엘리베이터 하차 즉시 건물을 나가면 `FLOOR_CHANGE` → `EXIT_BUILDING`(0m) → `WALK`다.
 - `lat` / `lng`: 이 step이 시작하는 지점. `polyline[polylineRange[0]]`과 **같은 점을 중복해서** 싣는다. 안내 목록·마커만 그릴 때 polyline을 역참조하지 않게 하기 위함이다(Naver `steps[].lng`/`lat` 대응).
 - `bearing`: 이 step의 첫 구간 진행 방위. **정북이 0이고 시계 방향으로 증가하는 [0, 360)**이며 소수점 1자리로 반올림된다. 턴 화살표 회전과 지도 heading 정렬용이다(Naver `eye`/`lookAt`이 카메라 위치·시선 두 점으로 주는 정보를 각도 하나로 준다). 회전 step의 값은 **회전을 마친 뒤 향하는 방향**이고, `ARRIVE`는 덮는 구간이 없으므로 **직전 구간의 방위를 복사**한다. 다음 두 경우에는 `null`이다 — 수평 방위가 정의되지 않는데 0.0으로 채우면 "정북"이라는 틀린 신호가 되기 때문이다.
   - 기준 구간(step 첫 구간, `ARRIVE`는 마지막 구간)이 계단·엘리베이터 간선인 경우. `FLOOR_CHANGE`뿐 아니라 같은 지점에서 그 앞에 오는 `[i, i]` step, 계단·엘리베이터로 끝나는 경로의 `ARRIVE`도 해당한다.
@@ -282,11 +317,11 @@ Naver `summary.ways[]`에 대응하되, 노드 id 기반이라 검색·상세 AP
 | type | 생기는 지점 | `instruction` |
 |---|---|---|
 | `DEPART` | 경로 시작 | "공학관 101호에서 출발합니다". 출발 노드가 출입구면 건물명을 붙인다("공학관 정문에서 출발합니다"). |
-| `TURN_LEFT` / `TURN_RIGHT` | 앞뒤 간선이 **둘 다 실외**이고 꺾이는 각이 45° 이상인 노드. 실내 회전은 안내하지 않는다. | "좌회전 후 직진하세요" / "우회전 후 직진하세요" |
+| `TURN_LEFT` / `TURN_RIGHT` | 앞뒤 간선이 **둘 다 실외의 수평 이동**이고 꺾이는 각이 45° 이상인 노드. 실내 및 수직 이동 회전은 안내하지 않는다. | "좌회전 후 직진하세요" / "우회전 후 직진하세요" |
 | `ENTER_BUILDING` | 건물 안 실내 구간으로 들어갈 때(실외에서, 실내 공용 구간에서 모두). 또는 실외에서 실내 공용 구간으로 들어갈 때 | "학생회관 안으로 들어가세요" / "실내 공용 통로로 이동하세요" |
 | `EXIT_BUILDING` | 건물 안 실내 구간에서 실외나 실내 공용 구간으로 나갈 때. 또는 실내 공용 구간에서 실외로 나갈 때 | "건물 밖으로 나가세요" / "A동에서 공용 통로로 이동하세요" / "실외 경로로 이동하세요" |
 | `FLOOR_CHANGE` | 계단·엘리베이터 간선 구간의 시작 | "계단으로 5층까지 올라가세요" / "엘리베이터로 B1층까지 내려가세요". 층을 비교할 수 없으면 "계단을 이용하세요" / "엘리베이터를 이용하세요" |
-| `WALK` | 엘리베이터에서 하차한 뒤 보행 구간의 시작. 같은 지점에 출입·회전·도착 안내가 있으면 해당 안내를 사용한다. | "엘리베이터에서 내려 이동하세요" |
+| `WALK` | 출발 후, 층 이동 후, 회전·건물 출입 등 안내 지점 사이의 보행 구간 | "경로를 따라 걸어가세요". 엘리베이터에서 내린 직후이면 "엘리베이터에서 내려 이동하세요" |
 | `ARRIVE` | 경로 끝 | "학생회관 카페에 도착했습니다" |
 
 **FLOOR_CHANGE.meta**
@@ -299,9 +334,9 @@ Naver `summary.ways[]`에 대응하되, 노드 id 기반이라 검색·상세 AP
 - `fromFloorOrder` / `toFloorOrder`: 이동 전후 층 순서값. 오르내림 방향은 이 값으로 판정한다. 층을 비교할 수 없으면 둘 다 0이다.
 - `transport`: `STAIR` | `ELEVATOR` (해당 구간 Edge.edge_type에서 도출).
 - 같은 수단의 계단·엘리베이터 간선이 이어지면 step 하나로 묶는다. 수단·실내 여부·건물·공용 구간 여부·오르내림 방향 중 하나라도 바뀌면 나눈다. **소속 건물이 확인되는 같은 건물 안의 연속 엘리베이터**는 층별 간선의 소유 레이어가 달라도 묶는다. 그 밖의 구간은 소유 레이어가 바뀌면 나눈다. 중간에 보행 간선이 있으면 별개의 탑승이다.
-- 엘리베이터 `FLOOR_CHANGE`의 `polylineRange`·거리·시간은 **승차부터 하차 지점까지**만 포함한다. 이후 보행은 `WALK`(하차 지점에 건물 출입 등 다른 안내가 있으면 그 step)로 분리한다. 하차 지점이 목적지면 곧바로 `ARRIVE`이며 0거리 `WALK`를 추가하지 않는다.
-- `WALK`는 보행 안내이므로 `meta`가 없고, `context.floor`/`floorOrder`는 하차 층, `bearing`은 첫 보행 구간 방향이다. 공용 구간의 건물·층은 기존 규칙대로 null이다. 실내 회전 안내를 새로 생성하지는 않는다.
-- 예: R동 205호 → 504호는 `DEPART`(엘리베이터까지 약 13.68m) → `FLOOR_CHANGE`(2층→5층, 9m) → `WALK`(5층 복도 약 37.36m) → `ARRIVE`로 반환된다. `summary.floorChanges`는 1이다. 클라이언트의 step 타입 분기와 아이콘 매핑에 `WALK`를 보행으로 추가해야 한다.
+- `FLOOR_CHANGE`의 `polylineRange`·거리·시간은 **층 이동의 시작부터 끝 지점까지**만 포함한다. 계단·엘리베이터 이후 보행은 모두 `WALK`로 분리한다. 끝 지점이 목적지면 곧바로 `ARRIVE`이며 빈 `WALK`를 추가하지 않는다.
+- `WALK`는 `meta`가 없고, `context.floor`/`floorOrder`는 보행 시작 층, `bearing`은 첫 보행 구간 방향이다. 공용 구간의 건물·층은 기존 규칙대로 null이다. 실내 회전 안내를 새로 생성하지는 않는다. 지점 이벤트의 지도·방위 정보는 그 지점에서 나가는 간선(ARRIVE는 직전 간선)을 기준으로 유지한다.
+- 예: R동 205호 → 504호는 `DEPART`(0m) → `WALK`(엘리베이터까지 약 13.68m) → `FLOOR_CHANGE`(2층→5층, 9m) → `WALK`(5층 복도 약 37.36m) → `ARRIVE`(0m)로 반환된다. `summary.floorChanges`는 1이다. 클라이언트의 step 타입 분기와 아이콘 매핑에 `WALK`를 보행으로 추가해야 한다.
 - 건물 안 계단·엘리베이터를 지나도 출발 층과 도착 층의 `floor`가 같으면 `FLOOR_CHANGE`를 만들지 않는다. 공용 구간의 계단·엘리베이터는 층을 비교할 수 없으므로 항상 만든다.
 
 **Naver 길찾기 응답과의 대응** (`naver_map_response_example.json`)

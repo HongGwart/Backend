@@ -38,8 +38,8 @@ class ElevatorStepExtractorTest {
             }
             List<RouteStep> steps = StepExtractor.extract(graph, path, edgePath);
             assertThat(steps).extracting(RouteStep::type).containsExactly(
-                    StepType.DEPART, StepType.FLOOR_CHANGE, StepType.WALK, StepType.ARRIVE);
-            RouteStep elevator = steps.get(1);
+                    StepType.DEPART, StepType.WALK, StepType.FLOOR_CHANGE, StepType.WALK, StepType.ARRIVE);
+            RouteStep elevator = steps.get(2);
             assertThat(elevator.polylineRange()).isEqualTo(new RouteStep.PolylineRange(1, 4));
             assertThat(elevator.distanceMeters()).isEqualTo(9);
             assertThat(elevator.durationSeconds()).isEqualTo(8);
@@ -48,7 +48,7 @@ class ElevatorStepExtractorTest {
             assertThat(elevator.meta().toFloor()).isEqualTo(reverse ? "2" : "5");
             assertThat(elevator.instruction()).isEqualTo(reverse
                     ? "엘리베이터로 2층까지 내려가세요" : "엘리베이터로 5층까지 올라가세요");
-            RouteStep walk = steps.get(2);
+            RouteStep walk = steps.get(3);
             assertThat(walk.polylineRange()).isEqualTo(new RouteStep.PolylineRange(4, 5));
             assertThat(walk.distanceMeters()).isEqualTo(reverse ? 12 : 36);
             assertThat(walk.durationSeconds()).isEqualTo(reverse ? 10 : 30);
@@ -102,14 +102,15 @@ class ElevatorStepExtractorTest {
     }
 
     @Test
-    void landingWithAnExitBoundaryUsesExitInsteadOfEmptyWalk() {
+    void landingExitIsAPointEventBeforeWalking() {
         List<EdgeRef> edges = List.of(edge(11, 1, 2, EdgeType.ELEVATOR, 9, 2),
                 new EdgeRef(12, 2, 3, 12, EdgeType.OUTDOOR_PATH, false, true, Map.of(), 5L, false));
         List<RouteStep> steps = extract(List.of(building(100), inside(1, 2), inside(2, 5), inside(3, 5)), edges);
         assertThat(steps).extracting(RouteStep::type).containsExactly(StepType.DEPART,
-                StepType.FLOOR_CHANGE, StepType.EXIT_BUILDING, StepType.ARRIVE);
+                StepType.FLOOR_CHANGE, StepType.EXIT_BUILDING, StepType.WALK, StepType.ARRIVE);
         assertThat(steps.get(1).distanceMeters()).isEqualTo(9);
-        assertThat(steps.get(2).distanceMeters()).isEqualTo(12);
+        assertThat(steps.get(2).distanceMeters()).isZero();
+        assertThat(steps.get(3).distanceMeters()).isEqualTo(12);
         assertPartition(steps, 2, 21);
     }
 
@@ -123,7 +124,7 @@ class ElevatorStepExtractorTest {
                 List.of(sharedEdge(11, 1, 2, 90), sharedEdge(12, 2, 3, 91),
                         edge(13, 3, 4, EdgeType.CORRIDOR, 12, 5)));
         assertThat(steps).extracting(RouteStep::type).containsExactly(StepType.DEPART,
-                StepType.FLOOR_CHANGE, StepType.FLOOR_CHANGE, StepType.ENTER_BUILDING, StepType.ARRIVE);
+                StepType.FLOOR_CHANGE, StepType.FLOOR_CHANGE, StepType.ENTER_BUILDING, StepType.WALK, StepType.ARRIVE);
         assertThat(steps).filteredOn(s -> s.type() == StepType.FLOOR_CHANGE)
                 .allSatisfy(s -> {
                     assertThat(s.meta().fromFloor()).isNull();

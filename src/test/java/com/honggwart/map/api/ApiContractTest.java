@@ -206,6 +206,9 @@ class ApiContractTest extends IntegrationTest {
                     .andExpect(jsonPath("$.routes[0].polyline[0].lat").exists())
                     .andExpect(jsonPath("$.routes[0].polyline[0].indoor").exists())
                     .andExpect(jsonPath("$.routes[0].steps[0].type").value("DEPART"))
+                    .andExpect(jsonPath("$.routes[0].steps[0].distanceMeters").value(0.0))
+                    .andExpect(jsonPath("$.routes[0].steps[0].durationSeconds").value(0))
+                    .andExpect(jsonPath("$.routes[0].steps[1].type").value("WALK"))
                     .andExpect(jsonPath("$.routes[0].steps[0].instruction").exists())
                     .andExpect(jsonPath("$.routes[0].steps[0].context.indoor").exists())
                     // step은 시작 좌표와 진행 방위를 직접 싣는다 — polyline 역참조가 필요 없다.
@@ -266,9 +269,9 @@ class ApiContractTest extends IntegrationTest {
                             .param("toNodeId", String.valueOf(공학관_501호))
                             .param("mode", "SHORTEST"))
                     .andExpect(status().isOk())
-                    // 시드 경로는 DEPART → FLOOR_CHANGE(계단) → ARRIVE 세 step이다.
-                    .andExpect(jsonPath("$.routes[0].steps[1].type").value("FLOOR_CHANGE"))
-                    .andExpect(jsonPath("$.routes[0].steps[1].bearing").value(nullValue()))
+                    // 시드 경로는 DEPART → WALK → FLOOR_CHANGE(계단) → WALK → ARRIVE다.
+                    .andExpect(jsonPath("$.routes[0].steps[2].type").value("FLOOR_CHANGE"))
+                    .andExpect(jsonPath("$.routes[0].steps[2].bearing").value(nullValue()))
                     .andExpect(jsonPath("$.routes[0].steps[0].bearing").isNumber());
         }
 

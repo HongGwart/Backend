@@ -50,13 +50,13 @@ class SharedPathStepExtractorTest {
         List<RouteStep> steps = StepExtractor.extract(graph, List.of(1L, 2L, 3L, 4L),
                 List.of(11L, 12L, 13L));
 
-        assertThat(steps).extracting(RouteStep::type).containsExactly(StepType.DEPART,
-                StepType.EXIT_BUILDING, StepType.ENTER_BUILDING, StepType.FLOOR_CHANGE, StepType.ARRIVE);
-        assertThat(steps.get(1).context().floor()).isNull();
-        assertThat(steps.get(2).context().buildingName()).isEqualTo("H동");
-        assertThat(steps.get(3).instruction()).isEqualTo("계단으로 2층까지 올라가세요");
-        assertThat(steps.get(3).meta().fromFloor()).isEqualTo("1");
-        assertThat(steps.get(3).context().floor()).isEqualTo("2");
+        assertThat(steps).extracting(RouteStep::type).containsExactly(StepType.DEPART, StepType.WALK,
+                StepType.EXIT_BUILDING, StepType.WALK, StepType.ENTER_BUILDING, StepType.FLOOR_CHANGE, StepType.ARRIVE);
+        assertThat(steps.get(2).context().floor()).isNull();
+        assertThat(steps.get(4).context().buildingName()).isEqualTo("H동");
+        assertThat(steps.get(5).instruction()).isEqualTo("계단으로 2층까지 올라가세요");
+        assertThat(steps.get(5).meta().fromFloor()).isEqualTo("1");
+        assertThat(steps.get(5).context().floor()).isEqualTo("2");
         assertThat(steps.stream().mapToDouble(RouteStep::distanceMeters).sum()).isEqualTo(30);
     }
 
@@ -159,15 +159,15 @@ class SharedPathStepExtractorTest {
 
     private static void assertPassage(List<RouteStep> steps, String from, String to,
                                       long destinationBuildingId, String destinationFloor) {
-        assertThat(steps).extracting(RouteStep::type).containsExactly(StepType.DEPART,
-                StepType.EXIT_BUILDING, StepType.ENTER_BUILDING, StepType.ARRIVE);
-        RouteStep exit = steps.get(1);
+        assertThat(steps).extracting(RouteStep::type).containsExactly(StepType.DEPART, StepType.WALK,
+                StepType.EXIT_BUILDING, StepType.WALK, StepType.ENTER_BUILDING, StepType.WALK, StepType.ARRIVE);
+        RouteStep exit = steps.get(2);
         assertThat(exit.instruction()).isEqualTo(from + "에서 공용 통로로 이동하세요");
         assertThat(exit.context().indoor()).isTrue();
         assertThat(exit.context().buildingNodeId()).isNull();
         assertThat(exit.context().floor()).isNull();
         assertThat(exit.context().floorOrder()).isZero();
-        RouteStep enter = steps.get(2);
+        RouteStep enter = steps.get(4);
         assertThat(enter.instruction()).isEqualTo(to + " 안으로 들어가세요");
         assertThat(enter.context().buildingNodeId()).isEqualTo(destinationBuildingId);
         assertThat(enter.context().floor()).isEqualTo(destinationFloor);

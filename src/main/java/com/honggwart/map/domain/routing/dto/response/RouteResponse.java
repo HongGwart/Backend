@@ -42,7 +42,7 @@ public record RouteResponse(
             EndpointDto to,
             @Schema(description = "지도에 그릴 경로 좌표열. 경로가 지나는 노드를 순서대로 모두 담는다.")
             List<PolylinePointDto> polyline,
-            @Schema(description = "안내 step 목록. 출발·회전·건물 출입·층 이동·엘리베이터 하차 후 보행·도착을 담으며, "
+            @Schema(description = "출발·도착·회전·건물 출입은 거리 0인 지점 이벤트, WALK·FLOOR_CHANGE는 실제 이동 구간이다. "
                     + "step들의 polylineRange가 polyline 전체를 빈틈없이 나눈다.")
             List<StepDto> steps
     ) {
@@ -151,7 +151,7 @@ public record RouteResponse(
      */
     @Schema(description = "안내 step 하나")
     public record StepDto(
-            @Schema(description = "안내 종류. WALK는 엘리베이터 하차 후의 보행 구간이다.",
+            @Schema(description = "안내 종류. WALK는 출발 후·층 이동 후·안내 지점 사이의 보행 구간이다.",
                     allowableValues = {"DEPART", "TURN_LEFT", "TURN_RIGHT", "ENTER_BUILDING", "EXIT_BUILDING",
                             "FLOOR_CHANGE", "WALK", "ARRIVE"})
             String type,
@@ -164,13 +164,13 @@ public record RouteResponse(
             @Schema(description = "step 첫 구간(ARRIVE는 마지막 구간)의 진행 방위(도). 정북이 0이고 시계 방향으로 증가하는 [0, 360) 값이며 "
                     + "소수점 첫째 자리까지 반올림한다. 기준 구간이 계단·엘리베이터이거나 출발지와 도착지가 같으면 null이다.")
             Double bearing,
-            @Schema(description = "이 step이 덮는 구간의 거리(m)")
+            @Schema(description = "이동 구간의 거리(m). DEPART·ARRIVE·TURN_*·ENTER_BUILDING·EXIT_BUILDING은 항상 0이다.")
             double distanceMeters,
-            @Schema(description = "이 step이 덮는 구간의 예상 보행 시간(초)")
+            @Schema(description = "이동 구간의 예상 시간(초). 지점 이벤트는 항상 0이다.")
             long durationSeconds,
             @Schema(description = "이 step이 덮는 polyline 인덱스 [start, end]. end는 다음 step의 start와 같다. "
-                    + "엘리베이터 FLOOR_CHANGE는 승차부터 하차까지만 포함하며 이후 보행은 별도 step이다. "
-                    + "같은 지점에서 step이 연달아 나오면 앞 step은 [i, i]이고 거리는 0이다.",
+                    + "FLOOR_CHANGE는 층 이동만 포함하며 전후 보행은 WALK다. "
+                    + "지점 이벤트는 항상 [i, i]이고 거리·시간이 0이다. DEPART는 [0, 0]이다.",
                     example = "[0, 2]")
             List<Integer> polylineRange,
             @Schema(description = "이 step 동안 표시할 지도 정보")
