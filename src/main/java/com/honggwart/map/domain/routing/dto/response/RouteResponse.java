@@ -42,7 +42,7 @@ public record RouteResponse(
             EndpointDto to,
             @Schema(description = "지도에 그릴 경로 좌표열. 경로가 지나는 노드를 순서대로 모두 담는다.")
             List<PolylinePointDto> polyline,
-            @Schema(description = "안내 step 목록. 출발·회전·건물 출입·층 이동·도착처럼 안내가 필요한 지점만 담으며, "
+            @Schema(description = "안내 step 목록. 출발·회전·건물 출입·층 이동·엘리베이터 하차 후 보행·도착을 담으며, "
                     + "step들의 polylineRange가 polyline 전체를 빈틈없이 나눈다.")
             List<StepDto> steps
     ) {
@@ -151,9 +151,9 @@ public record RouteResponse(
      */
     @Schema(description = "안내 step 하나")
     public record StepDto(
-            @Schema(description = "안내 종류",
+            @Schema(description = "안내 종류. WALK는 엘리베이터 하차 후의 보행 구간이다.",
                     allowableValues = {"DEPART", "TURN_LEFT", "TURN_RIGHT", "ENTER_BUILDING", "EXIT_BUILDING",
-                            "FLOOR_CHANGE", "ARRIVE"})
+                            "FLOOR_CHANGE", "WALK", "ARRIVE"})
             String type,
             @Schema(description = "사용자에게 보여 줄 안내 문구")
             String instruction,
@@ -169,6 +169,7 @@ public record RouteResponse(
             @Schema(description = "이 step이 덮는 구간의 예상 보행 시간(초)")
             long durationSeconds,
             @Schema(description = "이 step이 덮는 polyline 인덱스 [start, end]. end는 다음 step의 start와 같다. "
+                    + "엘리베이터 FLOOR_CHANGE는 승차부터 하차까지만 포함하며 이후 보행은 별도 step이다. "
                     + "같은 지점에서 step이 연달아 나오면 앞 step은 [i, i]이고 거리는 0이다.",
                     example = "[0, 2]")
             List<Integer> polylineRange,

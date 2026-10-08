@@ -64,9 +64,9 @@ public final class StepExtractor {
         List<Segment> segments = segments(graph, nodePath, edges);
         List<Event> events = new ArrayList<>();
         events.add(new Event(0, StepType.DEPART, null));
-        events.addAll(floorChangeEvents(segments));
         events.addAll(transitionAndTurnEvents(graph, nodePath, segments));
         events.add(new Event(nodeCount - 1, StepType.ARRIVE, null));
+        events.addAll(floorChangeEvents(segments, events));
 
         events.sort(Comparator.comparingInt(Event::index).thenComparingInt(event -> eventPriority(event.type())));
         return buildSteps(graph, nodePath, edgePath, segments, events);
@@ -78,7 +78,7 @@ public final class StepExtractor {
             case EXIT_BUILDING -> 1;
             case ENTER_BUILDING -> 2;
             case FLOOR_CHANGE -> 3;
-            case TURN_LEFT, TURN_RIGHT -> 4;
+            case WALK, TURN_LEFT, TURN_RIGHT -> 4;
             case ARRIVE -> 5;
         };
     }
@@ -130,9 +130,11 @@ public final class StepExtractor {
      *
      * <p>1층에서 5층까지 계단으로 올라갈 때 간선은 여러 개지만 안내는 "5층까지 계단으로"
      * 하나여야 한다. 간선마다 step을 만들면 "2층까지", "3층까지"가 줄줄이 나온다.
-     * 수단·소유 레이어·건물·실내 여부·진행 방향이 바뀌면 묶지 않는다.
+     * 수단·건물·실내 여부·진행 방향이 바뀌면 묶지 않는다. 같은 건물의 엘리베이터는
+     * 층별 소유 레이어가 달라도 한 번의 탑승으로 묶고, 그 밖에는 소유 레이어도 비교한다.
+     * 엘리베이터 하차 후에는 보행 이벤트를 추가해 수직 이동의 범위를 하차 지점에서 끝낸다.
      */
-    private static List<Event> floorChangeEvents(List<Segment> segments) {
+    private static List<Event> floorChangeEvents(List<Segment> segments, List<Event> boundaryEvents) {
         List<Event> events = new ArrayList<>();
         int index = 0;
         while (index < segments.size()) {
@@ -149,14 +151,23 @@ public final class StepExtractor {
             }
             GraphNode from = first.from();
             GraphNode to = segments.get(runEnd).to();
+            RouteStep.FloorChangeMeta meta = null;
             if (first.shared() || from.floor() == null || to.floor() == null) {
                 // 공용 계단에는 건물 층 번호나 통일된 높이 기준이 없다. 0층/상하 방향을 꾸미지 않는다.
-                events.add(new Event(index, StepType.FLOOR_CHANGE,
-                        new RouteStep.FloorChangeMeta(null, null, 0, 0, edge.edgeType())));
+                meta = new RouteStep.FloorChangeMeta(null, null, 0, 0, edge.edgeType());
             } else if (!from.floor().equals(to.floor())) {
-                events.add(new Event(index, StepType.FLOOR_CHANGE,
-                        new RouteStep.FloorChangeMeta(from.floor(), to.floor(),
-                                from.floorOrder(), to.floorOrder(), edge.edgeType())));
+                meta = new RouteStep.FloorChangeMeta(from.floor(), to.floor(),
+                        from.floorOrder(), to.floorOrder(), edge.edgeType());
+            }
+            if (meta != null) {
+                events.add(new Event(index, StepType.FLOOR_CHANGE, meta));
+                int landing = runEnd + 1;
+                if (edge.edgeType() == EdgeType.ELEVATOR && landing < segments.size()
+                        && !segments.get(landing).edge().isVerticalTransport()
+                        && boundaryEvents.stream().noneMatch(event -> event.index() == landing)) {
+                    // 출입·회전·도착이 이미 경계를 나누면 그 안내를 사용하고 0거리 WALK를 만들지 않는다.
+                    events.add(new Event(landing, StepType.WALK, null));
+                }
             }
             index = runEnd + 1;
         }
@@ -167,7 +178,8 @@ public final class StepExtractor {
         return right.edge().isVerticalTransport()
                 && left.edge().edgeType() == right.edge().edgeType()
                 && left.edge().indoor() == right.edge().indoor()
-                && Objects.equals(left.edge().ownerLayerId(), right.edge().ownerLayerId())
+                && (Objects.equals(left.edge().ownerLayerId(), right.edge().ownerLayerId())
+                    || left.edge().edgeType() == EdgeType.ELEVATOR && !left.shared() && left.building() != null)
                 && left.shared() == right.shared()
                 && Objects.equals(buildingId(left.building()), buildingId(right.building()))
                 && left.direction() == right.direction();
@@ -376,6 +388,7 @@ public final class StepExtractor {
                 case ENTER_BUILDING -> enterBuilding(segments.get(event.index()));
                 case EXIT_BUILDING -> exitBuilding(segments.get(event.index() - 1), segments.get(event.index()));
                 case FLOOR_CHANGE -> floorChange(event.meta());
+                case WALK -> "엘리베이터에서 내려 이동하세요";
                 case TURN_LEFT -> "좌회전 후 직진하세요";
                 case TURN_RIGHT -> "우회전 후 직진하세요";
             };

@@ -8,5 +8,6 @@ public enum StepType {
     ENTER_BUILDING,
     EXIT_BUILDING,
     FLOOR_CHANGE,
+    WALK,
     ARRIVE
 }
