@@ -61,7 +61,8 @@ class ElevatorRouteApiTest {
         for (int i = 0; i < 3; i++) {
             String route = "$.routes[" + i + "]";
             response.andExpect(jsonPath(route + ".summary.floorChanges").value(1))
-                    .andExpect(jsonPath(route + ".summary.distanceMeters").value(closeTo(13.684375040114368 + vertical + walking, 1e-8)))
+                    .andExpect(jsonPath(route + ".summary.distanceMeters").value(closeTo(13.684375040114368 + walking, 1e-8)))
+                    .andExpect(jsonPath(route + ".summary.durationSeconds").value((int) Math.round((13.684375040114368 + vertical + walking) / 1.2)))
                     .andExpect(jsonPath(route + ".steps.length()").value(5))
                     .andExpect(jsonPath(route + ".steps[0].type").value("DEPART"))
                     .andExpect(jsonPath(route + ".steps[0].distanceMeters").value(0.0))
@@ -77,7 +78,8 @@ class ElevatorRouteApiTest {
                     .andExpect(jsonPath(route + ".steps[2].meta.fromFloor").value("2"))
                     .andExpect(jsonPath(route + ".steps[2].meta.toFloor").value(floor))
                     .andExpect(jsonPath(route + ".steps[2].meta.transport").value("ELEVATOR"))
-                    .andExpect(jsonPath(route + ".steps[2].distanceMeters").value(vertical))
+                    .andExpect(jsonPath(route + ".steps[2].distanceMeters").value(0.0))
+                    .andExpect(jsonPath(route + ".steps[2].durationSeconds").value((int) Math.round(vertical / 1.2)))
                     .andExpect(jsonPath(route + ".steps[2].polylineRange[0]").value(5))
                     .andExpect(jsonPath(route + ".steps[2].polylineRange[1]").value(landing))
                     .andExpect(jsonPath(route + ".steps[3].type").value("WALK"))
@@ -102,6 +104,8 @@ class ElevatorRouteApiTest {
         mvc.perform(get("/api/route").param("fromNodeId", Long.toString(origin))
                         .param("toNodeId", "3678").param("mode", "SHORTEST"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.routes[0].summary.distanceMeters").value(closeTo(approach + 13.684375040114368, 1e-8)))
+                .andExpect(jsonPath("$.routes[0].summary.durationSeconds").value((int) Math.round((approach + vertical + 13.684375040114368) / 1.2)))
                 .andExpect(jsonPath("$.routes[0].steps.length()").value(5))
                 .andExpect(jsonPath("$.routes[0].steps[0].distanceMeters").value(0.0))
                 .andExpect(jsonPath("$.routes[0].steps[1].type").value("WALK"))
@@ -109,10 +113,35 @@ class ElevatorRouteApiTest {
                 .andExpect(jsonPath("$.routes[0].steps[2].meta.fromFloor").value(floor))
                 .andExpect(jsonPath("$.routes[0].steps[2].meta.toFloor").value("2"))
                 .andExpect(jsonPath("$.routes[0].steps[2].instruction").value("엘리베이터로 2층까지 내려가세요"))
-                .andExpect(jsonPath("$.routes[0].steps[2].distanceMeters").value(vertical))
+                .andExpect(jsonPath("$.routes[0].steps[2].distanceMeters").value(0.0))
+                .andExpect(jsonPath("$.routes[0].steps[2].durationSeconds").value((int) Math.round(vertical / 1.2)))
                 .andExpect(jsonPath("$.routes[0].steps[3].type").value("WALK"))
                 .andExpect(jsonPath("$.routes[0].steps[3].context.floor").value("2"))
                 .andExpect(jsonPath("$.routes[0].steps[3].distanceMeters").value(closeTo(13.684375040114368, 1e-8)));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"3689,3927,3,8", "3927,3689,3,8", "3689,4190,6,15", "4190,3689,6,15"})
+    void elevatorOnlyRouteHasZeroDistanceButRetainsTravelTime(long origin, long destination,
+                                                             int floors, int seconds) throws Exception {
+        var response = mvc.perform(get("/api/route")
+                        .param("fromNodeId", Long.toString(origin)).param("toNodeId", Long.toString(destination)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.routes.length()").value(3));
+        for (int i = 0; i < 3; i++) {
+            String route = "$.routes[" + i + "]";
+            response.andExpect(jsonPath(route + ".summary.distanceMeters").value(0.0))
+                    .andExpect(jsonPath(route + ".summary.durationSeconds").value(seconds))
+                    .andExpect(jsonPath(route + ".summary.floorChanges").value(1))
+                    .andExpect(jsonPath(route + ".steps.length()").value(3))
+                    .andExpect(jsonPath(route + ".steps[0].type").value("DEPART"))
+                    .andExpect(jsonPath(route + ".steps[1].type").value("FLOOR_CHANGE"))
+                    .andExpect(jsonPath(route + ".steps[1].distanceMeters").value(0.0))
+                    .andExpect(jsonPath(route + ".steps[1].durationSeconds").value(seconds))
+                    .andExpect(jsonPath(route + ".steps[1].polylineRange[0]").value(0))
+                    .andExpect(jsonPath(route + ".steps[1].polylineRange[1]").value(floors))
+                    .andExpect(jsonPath(route + ".steps[2].type").value("ARRIVE"));
+        }
     }
 
     record Fixture(List<GraphNode> nodes, List<EdgeRef> edges) {}

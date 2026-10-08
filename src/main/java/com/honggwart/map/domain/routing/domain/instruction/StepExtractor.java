@@ -248,8 +248,11 @@ public final class StepExtractor {
             int end = event.endIndex();
 
             double distance = 0;
+            double timeWeight = 0;
             for (int e = start; e < end; e++) {
-                distance += graph.edge(edgePath.get(e)).weight();
+                EdgeRef edge = graph.edge(edgePath.get(e));
+                distance += edge.walkingDistanceMeters();
+                timeWeight += edge.weight();
             }
             EdgeRef representative = representativeEdge(graph, edgePath, start);
             GraphNode startNode = graph.node(nodePath.get(start));
@@ -260,7 +263,7 @@ public final class StepExtractor {
                     startNode.lng(),
                     bearing(graph, nodePath, edgePath, start),
                     distance,
-                    Math.round(distance / WALKING_SPEED_MPS),
+                    Math.round(timeWeight / WALKING_SPEED_MPS),
                     new RouteStep.PolylineRange(start, end),
                     context(graph, nodePath.get(start), segments, event),
                     event.meta(),

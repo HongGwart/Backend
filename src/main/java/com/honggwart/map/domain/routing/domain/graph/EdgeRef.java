@@ -34,6 +34,11 @@ public record EdgeRef(
                 properties, ownerLayerId, sharedScope);
     }
 
+    /** 응답에 표시할 보행 거리. 엘리베이터 weight는 탐색·시간 비용으로만 사용한다. */
+    public double walkingDistanceMeters() {
+        return edgeType == EdgeType.ELEVATOR ? 0 : weight;
+    }
+
     /** 층을 이동하는 간선인가. FLOOR_CHANGE step은 이 조건에서만 생성된다(V2__seed.sql §0-2). */
     public boolean isVerticalTransport() {
         return edgeType == EdgeType.STAIR || edgeType == EdgeType.ELEVATOR;

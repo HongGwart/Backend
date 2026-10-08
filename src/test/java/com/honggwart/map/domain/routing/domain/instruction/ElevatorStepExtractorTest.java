@@ -41,7 +41,7 @@ class ElevatorStepExtractorTest {
                     StepType.DEPART, StepType.WALK, StepType.FLOOR_CHANGE, StepType.WALK, StepType.ARRIVE);
             RouteStep elevator = steps.get(2);
             assertThat(elevator.polylineRange()).isEqualTo(new RouteStep.PolylineRange(1, 4));
-            assertThat(elevator.distanceMeters()).isEqualTo(9);
+            assertThat(elevator.distanceMeters()).isZero();
             assertThat(elevator.durationSeconds()).isEqualTo(8);
             assertThat(elevator.bearing()).isNull();
             assertThat(elevator.meta().fromFloor()).isEqualTo(reverse ? "5" : "2");
@@ -59,7 +59,7 @@ class ElevatorStepExtractorTest {
             assertThat(walk.context().buildingNodeId()).isEqualTo(100L);
             assertThat(walk.lat()).isEqualTo(graph.node(path.get(4)).lat());
             assertThat(walk.road()).isEqualTo("복도");
-            assertPartition(steps, 5, 57);
+            assertPartition(steps, 5, 48);
         }
     }
 
@@ -71,7 +71,8 @@ class ElevatorStepExtractorTest {
         assertThat(steps).extracting(RouteStep::type).containsExactly(
                 StepType.DEPART, StepType.FLOOR_CHANGE, StepType.ARRIVE);
         assertThat(steps.get(1).polylineRange()).isEqualTo(new RouteStep.PolylineRange(0, 2));
-        assertPartition(steps, 2, 9);
+        assertThat(steps.get(1).durationSeconds()).isEqualTo(8);
+        assertPartition(steps, 2, 0);
     }
 
     @Test
@@ -85,8 +86,10 @@ class ElevatorStepExtractorTest {
         assertThat(steps).extracting(RouteStep::type).containsExactly(StepType.DEPART,
                 StepType.FLOOR_CHANGE, StepType.WALK, StepType.FLOOR_CHANGE, StepType.WALK, StepType.ARRIVE);
         assertThat(steps).filteredOn(s -> s.type() == StepType.FLOOR_CHANGE)
-                .extracting(RouteStep::distanceMeters).containsExactly(3.0, 6.0);
-        assertPartition(steps, 4, 27);
+                .extracting(RouteStep::distanceMeters).containsExactly(0.0, 0.0);
+        assertThat(steps).filteredOn(s -> s.type() == StepType.FLOOR_CHANGE)
+                .extracting(RouteStep::durationSeconds).containsExactly(3L, 5L);
+        assertPartition(steps, 4, 18);
     }
 
     @Test
@@ -97,7 +100,9 @@ class ElevatorStepExtractorTest {
                             edge(12, 2, 3, second, 6, 5)));
             assertThat(steps).extracting(RouteStep::type).containsExactly(StepType.DEPART,
                     StepType.FLOOR_CHANGE, StepType.FLOOR_CHANGE, StepType.ARRIVE);
-            assertPartition(steps, 2, 15);
+            assertThat(steps).filteredOn(s -> s.type() == StepType.FLOOR_CHANGE)
+                    .extracting(RouteStep::durationSeconds).containsExactly(8L, 5L);
+            assertPartition(steps, 2, second == EdgeType.STAIR ? 6 : 0);
         }
     }
 
@@ -108,10 +113,10 @@ class ElevatorStepExtractorTest {
         List<RouteStep> steps = extract(List.of(building(100), inside(1, 2), inside(2, 5), inside(3, 5)), edges);
         assertThat(steps).extracting(RouteStep::type).containsExactly(StepType.DEPART,
                 StepType.FLOOR_CHANGE, StepType.EXIT_BUILDING, StepType.WALK, StepType.ARRIVE);
-        assertThat(steps.get(1).distanceMeters()).isEqualTo(9);
+        assertThat(steps.get(1).distanceMeters()).isZero();
         assertThat(steps.get(2).distanceMeters()).isZero();
         assertThat(steps.get(3).distanceMeters()).isEqualTo(12);
-        assertPartition(steps, 2, 21);
+        assertPartition(steps, 2, 12);
     }
 
     @Test
@@ -129,9 +134,10 @@ class ElevatorStepExtractorTest {
                 .allSatisfy(s -> {
                     assertThat(s.meta().fromFloor()).isNull();
                     assertThat(s.meta().toFloor()).isNull();
-                    assertThat(s.distanceMeters()).isEqualTo(3);
+                    assertThat(s.distanceMeters()).isZero();
+                    assertThat(s.durationSeconds()).isEqualTo(3);
                 });
-        assertPartition(steps, 3, 18);
+        assertPartition(steps, 3, 12);
     }
 
     @Test
@@ -145,7 +151,7 @@ class ElevatorStepExtractorTest {
         assertThat(steps).filteredOn(s -> s.type() == StepType.FLOOR_CHANGE)
                 .extracting(RouteStep::instruction).containsExactly("엘리베이터로 3층까지 올라가세요",
                         "엘리베이터를 이용하세요", "엘리베이터로 5층까지 올라가세요");
-        assertPartition(steps, 3, 9);
+        assertPartition(steps, 3, 0);
     }
 
     private static List<RouteStep> extract(List<GraphNode> nodes, List<EdgeRef> edges) {

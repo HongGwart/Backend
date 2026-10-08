@@ -130,15 +130,16 @@ public class RouteService {
 
     private RouteResult.Summary summarize(List<EdgeRef> edges, List<RouteStep> steps,
                                           List<RouteResult.PolylinePoint> polyline) {
-        // 사용자에게 보이는 거리는 raw weight 합이다. 모드 배수는 탐색에만 쓴다.
-        double distance = edges.stream().mapToDouble(EdgeRef::weight).sum();
+        // 엘리베이터 비용은 보행 거리에서 제외하되 예상 시간에는 유지한다. 모드 배수는 탐색에만 쓴다.
+        double distance = edges.stream().mapToDouble(EdgeRef::walkingDistanceMeters).sum();
+        double timeWeight = edges.stream().mapToDouble(EdgeRef::weight).sum();
         int floorChanges = (int) steps.stream()
                 .filter(step -> step.type() == StepType.FLOOR_CHANGE)
                 .count();
 
         return new RouteResult.Summary(
                 distance,
-                Math.round(distance / WALKING_SPEED_MPS),
+                Math.round(timeWeight / WALKING_SPEED_MPS),
                 floorChanges,
                 bound(polyline),
                 features(edges));

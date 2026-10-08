@@ -59,9 +59,9 @@ public record RouteResponse(
 
     @Schema(description = "경로 요약")
     public record SummaryDto(
-            @Schema(description = "총 거리(m). 모드별 가중치를 적용하기 전 간선 거리의 합이다.")
+            @Schema(description = "총 보행 거리(m). 엘리베이터를 제외한 간선 거리의 합이며 계단은 포함한다. 모드별 배수는 적용하지 않는다.")
             double distanceMeters,
-            @Schema(description = "예상 보행 시간(초). 총 거리를 1.2m/s로 나눠 반올림한다.")
+            @Schema(description = "예상 이동 시간(초). 엘리베이터를 포함한 간선 weight 합을 1.2로 나눠 반올림한다. 모드별 배수는 적용하지 않는다.")
             long durationSeconds,
             @Schema(description = "층 이동 안내 횟수(FLOOR_CHANGE step 수). 1층에서 5층까지 계단으로 한 번에 오르면 1이다.")
             int floorChanges,
@@ -164,9 +164,9 @@ public record RouteResponse(
             @Schema(description = "step 첫 구간(ARRIVE는 마지막 구간)의 진행 방위(도). 정북이 0이고 시계 방향으로 증가하는 [0, 360) 값이며 "
                     + "소수점 첫째 자리까지 반올림한다. 기준 구간이 계단·엘리베이터이거나 출발지와 도착지가 같으면 null이다.")
             Double bearing,
-            @Schema(description = "이동 구간의 거리(m). DEPART·ARRIVE·TURN_*·ENTER_BUILDING·EXIT_BUILDING은 항상 0이다.")
+            @Schema(description = "구간의 보행 거리(m). 엘리베이터는 제외하며 계단은 포함한다. 지점 이벤트도 항상 0이다.")
             double distanceMeters,
-            @Schema(description = "이동 구간의 예상 시간(초). 지점 이벤트는 항상 0이다.")
+            @Schema(description = "구간의 예상 시간(초). 엘리베이터를 포함한 구간 weight 합을 1.2로 나눠 반올림한다. 지점 이벤트는 항상 0이다.")
             long durationSeconds,
             @Schema(description = "이 step이 덮는 polyline 인덱스 [start, end]. end는 다음 step의 start와 같다. "
                     + "FLOOR_CHANGE는 층 이동만 포함하며 전후 보행은 WALK다. "

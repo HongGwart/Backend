@@ -60,7 +60,7 @@ public class Edge extends BaseEntity {
     @JoinColumn(name = "to_node_id", nullable = false)
     private Node toNode;
 
-    /** 미터 기반 거리. 모드별 배수는 {@code WeightPolicy}가 적용하며 이 값 자체는 불변이다. */
+    /** 보행 거리 또는 엘리베이터 환산 비용. 모드별 배수는 {@code WeightPolicy}가 적용하며 이 값 자체는 불변이다. */
     @Column(name = "weight", nullable = false)
     private double weight;
 

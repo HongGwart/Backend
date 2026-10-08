@@ -8,12 +8,13 @@ import com.honggwart.map.domain.routing.domain.RoutingMode;
 /**
  * 모드별 간선 가중치 배수 (ROUTING.md §2).
  *
- * <p>기본 {@code weight}는 미터(거리)이고, 여기서 반환한 배수를 곱한 값이 탐색 비용이 된다.
+ * <p>기본 {@code weight}는 보행 거리 또는 엘리베이터의 환산 비용이며,
+ * 여기서 반환한 배수를 곱한 값이 탐색 비용이 된다.
  * <b>상수는 이 클래스 한 곳에서만 관리한다</b> — 튜닝 지점이 흩어지면 모드 동작을 바꿀 때
  * 어디를 고쳐야 하는지 알 수 없게 된다.
  *
- * <p>거리 자체는 이 배수의 영향을 받지 않는다. {@code summary.distanceMeters}는 배수를 적용하기
- * 전의 raw weight 합이다(API.md §2).
+ * <p>응답의 거리·시간에는 이 배수를 적용하지 않는다. 거리는 엘리베이터를 제외한 raw weight 합이고,
+ * 시간은 엘리베이터를 포함한 raw weight 합으로 계산한다(API.md §2).
  */
 public final class WeightPolicy {
 
