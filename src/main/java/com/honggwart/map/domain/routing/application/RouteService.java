@@ -15,6 +15,7 @@ import com.honggwart.map.domain.node.domain.Node;
 import com.honggwart.map.domain.node.dao.NodeRepository;
 import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.domain.routing.domain.RouteResult;
+import com.honggwart.map.domain.routing.domain.TravelTimePolicy;
 import com.honggwart.map.domain.routing.domain.RoutingMode;
 import com.honggwart.map.domain.routing.domain.algorithm.Dijkstra;
 import com.honggwart.map.domain.routing.domain.graph.EdgeRef;
@@ -33,9 +34,6 @@ import com.honggwart.map.domain.routing.domain.instruction.StepType;
  */
 @Service
 public class RouteService {
-
-    /** 평균 보행 속도 (API.md §2). */
-    private static final double WALKING_SPEED_MPS = 1.2;
 
     private final GraphRegistry graphRegistry;
     private final NodeRepository nodeRepository;
@@ -121,7 +119,8 @@ public class RouteService {
 
         return new RouteResult(
                 mode,
-                summarize(edges, steps, polyline),
+                summarize(edges, steps, polyline,
+                        TravelTimePolicy.seconds(graph, nodePath, edgePath, 0, edgePath.size())),
                 endpoint(graph, from, result.usedSource()),
                 endpoint(graph, to, result.usedTarget()),
                 List.copyOf(polyline),
@@ -129,17 +128,16 @@ public class RouteService {
     }
 
     private RouteResult.Summary summarize(List<EdgeRef> edges, List<RouteStep> steps,
-                                          List<RouteResult.PolylinePoint> polyline) {
+                                          List<RouteResult.PolylinePoint> polyline, double durationSeconds) {
         // 엘리베이터 비용은 보행 거리에서 제외하되 예상 시간에는 유지한다. 모드 배수는 탐색에만 쓴다.
         double distance = edges.stream().mapToDouble(EdgeRef::walkingDistanceMeters).sum();
-        double timeWeight = edges.stream().mapToDouble(EdgeRef::weight).sum();
         int floorChanges = (int) steps.stream()
                 .filter(step -> step.type() == StepType.FLOOR_CHANGE)
                 .count();
 
         return new RouteResult.Summary(
                 distance,
-                Math.round(timeWeight / WALKING_SPEED_MPS),
+                Math.round(durationSeconds),
                 floorChanges,
                 bound(polyline),
                 features(edges));

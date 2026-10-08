@@ -42,7 +42,7 @@ class ElevatorStepExtractorTest {
             RouteStep elevator = steps.get(2);
             assertThat(elevator.polylineRange()).isEqualTo(new RouteStep.PolylineRange(1, 4));
             assertThat(elevator.distanceMeters()).isZero();
-            assertThat(elevator.durationSeconds()).isEqualTo(8);
+            assertThat(elevator.durationSeconds()).isEqualTo(52);
             assertThat(elevator.bearing()).isNull();
             assertThat(elevator.meta().fromFloor()).isEqualTo(reverse ? "5" : "2");
             assertThat(elevator.meta().toFloor()).isEqualTo(reverse ? "2" : "5");
@@ -71,7 +71,7 @@ class ElevatorStepExtractorTest {
         assertThat(steps).extracting(RouteStep::type).containsExactly(
                 StepType.DEPART, StepType.FLOOR_CHANGE, StepType.ARRIVE);
         assertThat(steps.get(1).polylineRange()).isEqualTo(new RouteStep.PolylineRange(0, 2));
-        assertThat(steps.get(1).durationSeconds()).isEqualTo(8);
+        assertThat(steps.get(1).durationSeconds()).isEqualTo(52);
         assertPartition(steps, 2, 0);
     }
 
@@ -88,7 +88,7 @@ class ElevatorStepExtractorTest {
         assertThat(steps).filteredOn(s -> s.type() == StepType.FLOOR_CHANGE)
                 .extracting(RouteStep::distanceMeters).containsExactly(0.0, 0.0);
         assertThat(steps).filteredOn(s -> s.type() == StepType.FLOOR_CHANGE)
-                .extracting(RouteStep::durationSeconds).containsExactly(3L, 5L);
+                .extracting(RouteStep::durationSeconds).containsExactly(44L, 48L);
         assertPartition(steps, 4, 18);
     }
 
@@ -101,7 +101,7 @@ class ElevatorStepExtractorTest {
             assertThat(steps).extracting(RouteStep::type).containsExactly(StepType.DEPART,
                     StepType.FLOOR_CHANGE, StepType.FLOOR_CHANGE, StepType.ARRIVE);
             assertThat(steps).filteredOn(s -> s.type() == StepType.FLOOR_CHANGE)
-                    .extracting(RouteStep::durationSeconds).containsExactly(8L, 5L);
+                    .extracting(RouteStep::durationSeconds).containsExactly(52L, second == EdgeType.ELEVATOR ? 48L : 5L);
             assertPartition(steps, 2, second == EdgeType.STAIR ? 6 : 0);
         }
     }
@@ -135,7 +135,7 @@ class ElevatorStepExtractorTest {
                     assertThat(s.meta().fromFloor()).isNull();
                     assertThat(s.meta().toFloor()).isNull();
                     assertThat(s.distanceMeters()).isZero();
-                    assertThat(s.durationSeconds()).isEqualTo(3);
+                    assertThat(s.durationSeconds()).isEqualTo(43);
                 });
         assertPartition(steps, 3, 12);
     }

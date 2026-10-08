@@ -32,7 +32,7 @@ public enum RoutingMode { SHORTEST, INDOOR_PREFERRED, STAIR_AVOIDANCE }
 
 ### §2. WeightPolicy — 모드별 가중치 배수
 
-기본 weight는 보행 거리 또는 엘리베이터의 환산 비용이다. 엘리베이터 weight는 탐색·시간에 사용하며 응답의 보행 거리에는 포함하지 않는다. `WeightPolicy.multiplier(EdgeType, RoutingMode)`가 다음 표대로 탐색 배수를 반환한다.
+기본 탐색 비용은 일반 간선의 보행 거리 또는 엘리베이터 예상 시간 × 1.2m/s이다. 엘리베이터 비용은 응답의 보행 거리에는 포함하지 않는다. `WeightPolicy.multiplier(EdgeType, RoutingMode)`가 다음 표대로 탐색 배수를 반환한다.
 
 | edge_type    | SHORTEST | INDOOR_PREFERRED | STAIR_AVOIDANCE |
 |--------------|----------|------------------|-----------------|
@@ -42,7 +42,10 @@ public enum RoutingMode { SHORTEST, INDOOR_PREFERRED, STAIR_AVOIDANCE }
 | ELEVATOR     | ×1.0     | ×1.0             | ×0.8            |
 | DOOR         | ×1.0     | ×1.0             | ×1.0            |
 
-- 시드 데이터로 검증 후 튜닝한다(상수는 한 곳에서 관리).
+- 시드 데이터로 검증 후 튜닝한다(모드별 배수는 WeightPolicy, 시간 상수는 TravelTimePolicy에서 관리).
+- `TravelTimePolicy`: 보행은 `weight / 1.2`, 엘리베이터는 **탑승마다 30초 대기 + 문 개폐 5초×2 + 이동 층수×4초**다. 층수는 비교 가능한 구간의 `floorOrder` 차이의 절댓값이며 층별 간선 수와 무관하다. 층 비교가 불가능한 공용 구간은 이동 부분만 기존 `weight / 1.2`로 추정한다.
+- 엘리베이터 탐색 비용은 위 시간 × 1.2 × 모드 배수다. 초와 보행 미터를 그대로 더하지 않는다. 2→5층 연속 탑승은 52초, SHORTEST 비용은 62.4, STAIR_AVOIDANCE 비용은 49.92다. 응답 시간은 모드 할인과 무관하게 52초다.
+- 대기·문 개폐 비용은 `Traversal.sameTransportRun`으로 판정한 연속 탑승마다 한 번 부과한다. 안내 생성·예상 시간·탐색이 동일한 경계를 사용한다. 중간층은 통과만 하고 보행/환승/방향 변경 등으로 탑승이 끊기면 다시 부과한다.
 
 ### §3. GraphRegistry — 인메모리 그래프
 
@@ -80,7 +83,8 @@ public enum RoutingMode { SHORTEST, INDOOR_PREFERRED, STAIR_AVOIDANCE }
 출력: List<Long> nodePath, List<Long> edgePath, double totalWeight, Long usedSource, Long usedTarget
 ```
 
-- `weight`는 `Edge.weight * WeightPolicy.multiplier(edge.type, mode)`.
+- `weight`는 `TravelTimePolicy.costWeight(previousTraversal, currentTraversal) * WeightPolicy.multiplier(edge.type, mode)`다. 일반 간선은 기존 Edge.weight, 엘리베이터는 대기·문 개폐·층 이동 시간을 환산한다.
+- 탐색 상태는 `(nodeId, incomingElevatorEdgeId)`다. 보행으로 도착한 상태와 엘리베이터 탑승 중인 상태를 구분하며, 출발지는 탑승 전 상태다. 같은 노드까지 더 싼 보행 경로가 있어도 탑승 중 경로를 버리지 않아 이후 층에서 최적인 경로를 보존한다. 역방향도 실제 진행 방향으로 탑승 경계를 판정한다.
 - 가상 노드는 음수 id(예: -1, -2)로 표현하거나 별도 sentinel.
 - PriorityQueue 비교는 누적 weight 오름차순.
 - **`edgePath`는 실제로 통과한 간선 id 열**이며 길이는 `nodePath.size() - 1`이다. `edgePath[i]`가 `nodePath[i] → nodePath[i+1]` 구간에 사용된 간선이다. 같은 노드 쌍을 잇는 평행 간선(예: 계단과 엘리베이터)이 있을 수 있어 노드열만으로는 통과 간선을 복원할 수 없으므로, 완화(relaxation) 시점에 선택된 간선 id를 함께 기록한다. §5의 실내/실외 판정과 `transport`·`road` 산출이 모두 이 값에 의존한다.
@@ -149,7 +153,7 @@ public enum RoutingMode { SHORTEST, INDOOR_PREFERRED, STAIR_AVOIDANCE }
 |------|-----------|
 | `context` `{indoor, buildingNodeId, buildingName, floor}` | `indoor`는 **step이 덮는 첫 간선의 `edge.is_indoor`**로 결정한다(노드가 아니라 간선 기준). `floor`는 step 시작 노드의 `floor`. 건물 정보는 step 시작 노드에서 `parent_node_id`를 거슬러 올라가 **가장 가까운 `node_type = SYMBOLIC` 조상**의 id/name을 사용. 실외면 `indoor=false`이고 건물 필드는 null. 전환 step(ENTER/EXIT/FLOOR_CHANGE) 사이엔 간선의 `is_indoor`가 불변이므로 step당 단일 값이 보장된다. `FLOOR_CHANGE`의 `context.floor`는 도착 층(`meta.toFloor`). |
 | `distanceMeters` | step 구간의 `EdgeRef.walkingDistanceMeters()` 합. ELEVATOR는 0m, 나머지는 raw weight(계단 포함)이다. |
-| `durationSeconds` | step 구간의 모든 edge raw weight(엘리베이터 포함) 합 / 1.2를 반올림한다. 거리가 0m인 엘리베이터도 시간 비용을 유지한다. 모드별 배수는 적용하지 않는다. |
+| `durationSeconds` | TravelTimePolicy로 구간의 보행·엘리베이터 시간을 합산한 뒤 반올림한다. 엘리베이터는 거리 0m여도 탑승별 대기·문 개폐·층 이동 시간을 포함하며 모드별 배수는 적용하지 않는다. |
 | `lat` / `lng` | step 시작 노드(`nodePath[startIndex]`)의 좌표. `polyline[startIndex]`와 같은 점을 중복해 싣는다. |
 | `bearing` | `bearing(nodePath[i], nodePath[i+1])`, `i = min(startIndex, n-2)`. 소수점 1자리 반올림. 클램프 때문에 `ARRIVE`는 직전 구간 방위를 복사한다. `edgePath[i]`가 수직 이동 간선(STAIR/ELEVATOR)이거나 경로 노드가 하나뿐이면 **null**. |
 | `road` | `edge.properties.roadName`(실외) 또는 `corridorName`(실내) JSONB에서 읽음(없으면 null). |
@@ -188,7 +192,7 @@ List<RouteResult> route(long fromNodeId, long toNodeId, Set<RoutingMode> modes):
      검색 노드의 ENTRANCE 자손이 2개 이상이면 from/to.multiEntrance = true.
      from/to의 name·lat·lng는 usedNodeId가 아니라 검색 노드(nodeId)에서 읽는다.
      SYMBOLIC 노드는 통행 대상이 아니지만 GraphSnapshot의 metadata 맵에 있으므로 여기서 조회된다.
-  6) summary: 총 보행 거리(엘리베이터를 제외한 raw weight 합, 계단 포함), 예상 이동 시간(엘리베이터를 포함한 raw weight 합 / 1.2, 반올림),
+  6) summary: 총 보행 거리(엘리베이터를 제외한 raw weight 합, 계단 포함), 예상 이동 시간(TravelTimePolicy의 경로 전체 보행·엘리베이터 시간 합, 반올림),
      층 변경 횟수, bound(polyline 점들의 min/max lat·lng), features(경로 edge를 edge_type별로 카운트).
      RouteResult에는 이 후보를 만든 mode를 함께 담는다.
 
@@ -222,6 +226,7 @@ List<RouteResult> route(long fromNodeId, long toNodeId, Set<RoutingMode> modes):
   - **경계 회전**: 진입 간선 실외 + 진출 간선 실내에서 Δ ≥ τ → TURN **미생성**, ENTER_BUILDING만 생성.
   - 1층→5층 엘리베이터 → FLOOR_CHANGE.meta.transport=ELEVATOR. 같은 건물의 층별 소유 레이어가 달라도 한 번의 탑승으로 묶임.
   - 계단·엘리베이터 전후 보행 → FLOOR_CHANGE는 층 이동만, WALK는 전후 보행만 포함. 상승·하강·하차 즉시 도착·공용 구간 및 건물 경계 검증.
+  - 연속 탑승은 대기·문 개폐 40초를 한 번만 부과. 층별 간선/직행 간선, 환승, 탐색의 탑승 상태 보존, 계단과의 경로 선택, 층 정보 없는 경로를 검증.
   - 엘리베이터는 단계·총 거리에서 제외하되 시간·탐색 비용에는 유지. 엘리베이터만 타는 경로는 총 0m여도 이동 시간과 FLOOR_CHANGE를 반환. 계단 거리는 유지.
   - 완만한 곡선(5개 노드, 각 Δ < τ) → 회전 step 0개, polylineRange로 흡수 확인.
 - `SymbolicNodeTest`: **`node_type = SYMBOLIC` 노드가 `GraphRegistry` 인접 리스트에 존재하지 않는지.** 공학관 SYMBOLIC 노드를 경유하는 정문 → 후문 경로가 생성되지 않고, 실제 간선을 따라 도는 경로가 나오는지(0비용 관통 방지). SYMBOLIC 노드를 목적지로 검색했을 때 도착 집합이 ENTRANCE 자손들로 산출되는지, ENTRANCE 자손이 없을 때 폴백이 동작하는지. 간선이 없는 교외 상점 노드를 목적지로 주면 전 모드 실패로 빈 목록이 되는지.

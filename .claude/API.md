@@ -94,7 +94,7 @@ GET /api/route?fromNodeId=103&toNodeId=201&mode=SHORTEST
     "mode": "SHORTEST",               // 이 후보를 만들어낸 라우팅 모드
     "summary": {
       "distanceMeters": 177.0,        // 엘리베이터를 제외한 raw weight(미터) 합
-      "durationSeconds": 148,         // 예상 이동 시간 (엘리베이터 포함 weight 합 / 1.2)
+      "durationSeconds": 148,         // 예상 이동 시간 (보행 + 엘리베이터 탑승 시간)
       "floorChanges": 0,              // FLOOR_CHANGE step 수
       "bound": {                      // 경로 전체 바운딩 박스 (클라 지도 auto-fit)
         "minLat": 37.551,    "minLng": 126.92525,
@@ -270,7 +270,11 @@ GET /api/route?fromNodeId=103&toNodeId=201&mode=SHORTEST
 **필드 의미 — summary**
 
 - `distanceMeters`: 엘리베이터를 제외한 raw weight(미터) 합이다. 계단은 보행 거리에 포함한다.
-- `durationSeconds`: 엘리베이터를 포함한 raw weight 합을 1.2로 나눈 뒤 반올림한 예상 이동 시간이다. 엘리베이터 weight는 시간 비용으로 유지하며, 응답의 `distanceMeters`를 나눠 계산하지 않는다. 모드별 배수는 거리·시간에 적용하지 않고 경로 탐색에만 사용한다. 총 시간과 각 step 시간은 각각 반올림하므로 step 시간의 합과 총 시간은 다를 수 있다. 현재 엘리베이터의 실제 속도·대기·문 개폐 시간을 별도로 모델링하지 않는다.
+- `durationSeconds`: 보행 시간(`엘리베이터 제외 weight / 1.2`)과 엘리베이터 탑승 시간을 합산한 뒤 반올림한다. 모드별 배수는 응답 거리·시간에 적용하지 않고 경로 탐색에만 사용한다. 총 시간과 각 step 시간은 각각 반올림하므로 step 시간의 합과 총 시간은 다를 수 있다.
+  - 엘리베이터 1회 탑승: **평균 대기 30초 + 탑승 문 개폐 5초 + 하차 문 개폐 5초 + 층간 이동 4초 × 이동 층수**. 2층→5층은 52초, 2층→8층은 64초다. 상승·하강은 같은 식을 쓴다.
+  - 이동 층수는 비교 가능한 구간의 `abs(to.floorOrder - from.floorOrder)`를 합산한다. 층별 간선 수가 아니라 층 순서값 차이를 사용하므로 2층→5층을 직접 잇는 간선도 3층 이동으로 계산한다.
+  - 대기·문 개폐 40초는 연속 탑승마다 한 번만 부과한다. 중간층 통과에는 추가하지 않으며, 보행 후 다시 타거나 기존 탑승 경계(건물·수단·방향·공용 경로 등)가 바뀌면 다시 부과한다. 층별 간선 소유 레이어만 바뀌는 같은 건물 엘리베이터는 연속 탑승이다.
+  - 층을 비교할 수 없는 공용 구간은 높이를 추론하지 않고 이동 시간만 기존 `weight / 1.2`로 추정한다. 이 경우에도 대기·문 개폐 40초는 포함한다. 혼잡·중간 정차는 별도로 예측하지 않는 고정 추정 모델이다.
 - `floorChanges`: 층 이동 안내 횟수, 즉 `steps[]`의 `FLOOR_CHANGE` 개수다. 간선 수가 아니다 — 1층에서 5층까지 계단으로 한 번에 오르면 계단 간선이 여러 개여도 1이다.
 - `bound`: 전체 polyline을 감싸는 최소/최대 위경도(`{minLat,minLng,maxLat,maxLng}`). 클라이언트 지도 초기 줌/센터링용. (Naver의 `[lng,lat]` 배열 대신 우리 `{lat,lng}` 관례를 따른 객체 형태.)
 - `features`: 선택된 경로가 통과한 시설 횟수. `EdgeType`에서 집계 — `stairs`(STAIR), `elevators`(ELEVATOR), `doors`(DOOR 간선 통과 수). `crosswalks`는 `edge.properties.crosswalk==true` 카운트(미모델링 시 0). RAMP(경사로) 및 Naver의 overpass/underpass/escalator/steppingstone은 본 도메인 비대상이라 제외.
@@ -296,7 +300,7 @@ Naver `summary.ways[]`에 대응하되, 노드 id 기반이라 검색·상세 AP
 **필드 의미 — steps**
 
 - `distanceMeters`: 구간 간선의 보행 거리 합이다. 엘리베이터 간선은 0m로 계산하고 계단은 포함한다. 따라서 엘리베이터 `FLOOR_CHANGE`는 0m이며 보행 거리는 전후 `WALK`에 담긴다.
-- `durationSeconds`: 구간의 모든 간선 weight(엘리베이터 포함) 합을 1.2로 나눠 반올림한다. 출발·도착·회전·건물 출입 이벤트는 항상 거리·시간이 0이다.
+- `durationSeconds`: 해당 구간의 보행 시간과 엘리베이터 탑승 시간을 위 summary와 같은 식으로 계산하고 반올림한다. 출발·도착·회전·건물 출입 이벤트는 항상 거리·시간이 0이다.
 - `polylineRange = [startIndex, endIndex]`: 이동 구간을 나타내며, 모든 인접 step의 끝 인덱스는 다음 step의 시작 인덱스와 같다. **`DEPART`는 `[0,0]`, `ARRIVE`는 `[마지막,마지막]`**이다. `TURN_*`·`ENTER_BUILDING`·`EXIT_BUILDING`도 `[i,i]`인 지점 이벤트다. 보행 거리는 `WALK`와 계단 `FLOOR_CHANGE`에 담기며 step 거리 합이 총 거리와 일치한다. 엘리베이터 `FLOOR_CHANGE`는 거리가 0이어도 실제 탑승 구간의 range와 시간을 유지한다.
   - 같은 지점의 이벤트 순서는 `DEPART` → `EXIT_BUILDING` → `ENTER_BUILDING` → `TURN_*`이며, 실제 이동이 있으면 이어서 `WALK` 또는 `FLOOR_CHANGE`가 나온다. 목적지에는 `ARRIVE`만 남는다. 이동할 간선이 없는 빈 `WALK`는 생성하지 않는다.
   - 예: 실외 회전은 `WALK` → `TURN_RIGHT`(0m) → `WALK`, 건물 진입은 `WALK` → `ENTER_BUILDING`(0m) → `WALK`로 표현한다. 엘리베이터 하차 즉시 건물을 나가면 `FLOOR_CHANGE` → `EXIT_BUILDING`(0m) → `WALK`다.
@@ -338,7 +342,7 @@ Naver `summary.ways[]`에 대응하되, 노드 id 기반이라 검색·상세 AP
 - 같은 수단의 계단·엘리베이터 간선이 이어지면 step 하나로 묶는다. 수단·실내 여부·건물·공용 구간 여부·오르내림 방향 중 하나라도 바뀌면 나눈다. **소속 건물이 확인되는 같은 건물 안의 연속 엘리베이터**는 층별 간선의 소유 레이어가 달라도 묶는다. 그 밖의 구간은 소유 레이어가 바뀌면 나눈다. 중간에 보행 간선이 있으면 별개의 탑승이다.
 - `FLOOR_CHANGE`의 `polylineRange`·거리·시간은 **층 이동의 시작부터 끝 지점까지**만 포함한다. 계단·엘리베이터 이후 보행은 모두 `WALK`로 분리한다. 끝 지점이 목적지면 곧바로 `ARRIVE`이며 빈 `WALK`를 추가하지 않는다.
 - `WALK`는 `meta`가 없고, `context.floor`/`floorOrder`는 보행 시작 층, `bearing`은 첫 보행 구간 방향이다. 공용 구간의 건물·층은 기존 규칙대로 null이다. 실내 회전 안내를 새로 생성하지는 않는다. 지점 이벤트의 지도·방위 정보는 그 지점에서 나가는 간선(ARRIVE는 직전 간선)을 기준으로 유지한다.
-- 예: R동 205호 → 504호는 `DEPART`(0m) → `WALK`(엘리베이터까지 약 13.68m) → `FLOOR_CHANGE`(2층→5층, 0m·8초) → `WALK`(5층 복도 약 37.36m) → `ARRIVE`(0m)로 반환된다. `summary.distanceMeters`는 약 51.05m, `durationSeconds`는 기존과 같은 50초, `floorChanges`는 1이다. 엘리베이터 weight 9는 시간·탐색 비용으로만 사용한다. 801호 경로도 엘리베이터 weight 18을 거리에서 제외하므로 총 약 58.16m·63초, 엘리베이터 구간은 0m·15초다. 클라이언트의 step 타입 분기와 아이콘 매핑에 `WALK`를 보행으로 추가해야 한다.
+- 엘리베이터 경로 예: R동 205호 → 504호는 `DEPART`(0m) → `WALK`(약 13.68m) → `FLOOR_CHANGE`(2층→5층, 0m·52초) → `WALK`(약 37.36m) → `ARRIVE`(0m)다. `summary.distanceMeters`는 약 51.05m, `durationSeconds`는 95초, `floorChanges`는 1이다. 801호 엘리베이터 경로는 총 약 58.16m·112초이며, 엘리베이터 구간은 0m·64초다. 이는 해당 경로의 재현 그래프 기준이며 전체 그래프에서는 시간 비용에 따라 계단 등 다른 경로가 선택될 수 있다. 클라이언트의 step 타입 분기와 아이콘 매핑에 `WALK`를 보행으로 추가해야 한다.
 - 건물 안 계단·엘리베이터를 지나도 출발 층과 도착 층의 `floor`가 같으면 `FLOOR_CHANGE`를 만들지 않는다. 공용 구간의 계단·엘리베이터는 층을 비교할 수 없으므로 항상 만든다.
 
 **Naver 길찾기 응답과의 대응** (`naver_map_response_example.json`)

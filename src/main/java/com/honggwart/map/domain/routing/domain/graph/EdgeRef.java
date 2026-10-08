@@ -34,7 +34,7 @@ public record EdgeRef(
                 properties, ownerLayerId, sharedScope);
     }
 
-    /** 응답에 표시할 보행 거리. 엘리베이터 weight는 탐색·시간 비용으로만 사용한다. */
+    /** 응답에 표시할 보행 거리. 엘리베이터 시간·탐색 비용은 TravelTimePolicy가 별도로 계산한다. */
     public double walkingDistanceMeters() {
         return edgeType == EdgeType.ELEVATOR ? 0 : weight;
     }

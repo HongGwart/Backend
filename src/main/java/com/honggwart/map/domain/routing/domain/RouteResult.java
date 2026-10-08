@@ -21,7 +21,7 @@ public record RouteResult(
 
     /**
      * @param distanceMeters  엘리베이터를 제외한 raw weight(미터) 합. 계단은 보행 거리에 포함한다.
-     * @param durationSeconds 엘리베이터를 포함한 raw weight 합 / 1.2를 반올림한 예상 이동 시간.
+     * @param durationSeconds 보행 시간과 엘리베이터 탑승 시간의 합을 반올림한 값(TravelTimePolicy).
      *                        모드 배수는 거리·시간에 반영하지 않고 탐색에만 쓴다(API.md §2).
      * @param floorChanges    FLOOR_CHANGE step 수. 간선 수가 아니라 안내 횟수다 — 1층에서 5층까지
      *                        계단으로 올라가는 것은 사용자에게 "한 번의 층 이동"이기 때문이다.

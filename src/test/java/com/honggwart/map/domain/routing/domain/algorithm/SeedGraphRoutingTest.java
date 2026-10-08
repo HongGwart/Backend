@@ -65,12 +65,12 @@ class SeedGraphRoutingTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("공학관 101호 → 501호: STAIR_AVOIDANCE는 엘리베이터로 갈린다(58.0)")
+    @DisplayName("공학관 101호 → 501호: STAIR_AVOIDANCE는 엘리베이터로 갈린다(95.76)")
     void stairAvoidanceSwitchesToElevator() {
         Dijkstra.Result result = route(공학관_101호, 공학관_501호, RoutingMode.STAIR_AVOIDANCE);
 
         assertThat(result.nodePath()).containsExactly(103L, 401L, 411L, 413L, 431L, 101L);
-        assertThat(result.totalCost()).isEqualTo(58.0, within(1e-6));
+        assertThat(result.totalCost()).isEqualTo(95.76, within(1e-6));
     }
 
     @Test

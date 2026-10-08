@@ -8,6 +8,8 @@ import java.util.Objects;
 
 import com.honggwart.map.domain.graph.domain.EdgeType;
 import com.honggwart.map.domain.node.domain.NodeType;
+import com.honggwart.map.domain.routing.domain.TravelTimePolicy;
+import com.honggwart.map.domain.routing.domain.graph.Traversal;
 import com.honggwart.map.domain.routing.domain.graph.EdgeRef;
 import com.honggwart.map.domain.routing.domain.graph.GraphNode;
 import com.honggwart.map.domain.routing.domain.graph.GraphSnapshot;
@@ -41,9 +43,6 @@ public final class StepExtractor {
     /** 이상이면 회전 step을 만든다. */
     private static final double TURN_THRESHOLD_DEGREES = 45.0;
 
-    /** 평균 보행 속도 (API.md §2 — 거리/1.2 m/s). */
-    private static final double WALKING_SPEED_MPS = 1.2;
-
     private StepExtractor() {
     }
 
@@ -59,7 +58,7 @@ public final class StepExtractor {
         }
 
         List<EdgeRef> edges = edgePath.stream().map(graph::edge).toList();
-        List<Segment> segments = segments(graph, nodePath, edges);
+        List<Traversal> segments = segments(graph, nodePath, edges);
         List<Event> events = new ArrayList<>();
         events.add(new Event(0, StepType.DEPART, null));
         events.addAll(transitionAndTurnEvents(graph, nodePath, segments));
@@ -95,23 +94,12 @@ public final class StepExtractor {
     }
 
     /** 진행 방향의 두 끝점으로 해석한다. edgesById에는 항상 저장된 정방향 간선이 있다. */
-    private static List<Segment> segments(GraphSnapshot graph, List<Long> nodePath, List<EdgeRef> edges) {
-        List<Segment> segments = new ArrayList<>(edges.size());
+    private static List<Traversal> segments(GraphSnapshot graph, List<Long> nodePath, List<EdgeRef> edges) {
+        List<Traversal> segments = new ArrayList<>(edges.size());
         for (int i = 0; i < edges.size(); i++) {
-            GraphNode from = graph.node(nodePath.get(i));
-            GraphNode to = graph.node(nodePath.get(i + 1));
-            GraphNode fromBuilding = graph.symbolicAncestor(from.id());
-            GraphNode toBuilding = graph.symbolicAncestor(to.id());
-            EdgeRef edge = edges.get(i);
-            boolean shared = edge.sharedScope() || from.sharedLayerId() != null || to.sharedLayerId() != null
-                    || !Objects.equals(buildingId(fromBuilding), buildingId(toBuilding));
-            segments.add(new Segment(edge, from, to, shared ? null : fromBuilding, shared));
+            segments.add(Traversal.of(graph, edges.get(i), nodePath.get(i), nodePath.get(i + 1)));
         }
         return List.copyOf(segments);
-    }
-
-    private static Long buildingId(GraphNode building) {
-        return building == null ? null : building.id();
     }
 
     /**
@@ -145,11 +133,11 @@ public final class StepExtractor {
      * 층별 소유 레이어가 달라도 한 번의 탑승으로 묶고, 그 밖에는 소유 레이어도 비교한다.
      * 층 이동의 끝 인덱스를 저장해 이후 보행이 이 단계에 포함되지 않게 한다.
      */
-    private static List<Event> floorChangeEvents(List<Segment> segments) {
+    private static List<Event> floorChangeEvents(List<Traversal> segments) {
         List<Event> events = new ArrayList<>();
         int index = 0;
         while (index < segments.size()) {
-            Segment first = segments.get(index);
+            Traversal first = segments.get(index);
             EdgeRef edge = first.edge();
             if (!edge.isVerticalTransport()) {
                 index++;
@@ -157,7 +145,7 @@ public final class StepExtractor {
             }
             int runEnd = index;
             while (runEnd + 1 < segments.size()
-                    && sameTransportRun(segments.get(runEnd), segments.get(runEnd + 1))) {
+                    && segments.get(runEnd).sameTransportRun(segments.get(runEnd + 1))) {
                 runEnd++;
             }
             GraphNode from = first.from();
@@ -178,23 +166,12 @@ public final class StepExtractor {
         return events;
     }
 
-    private static boolean sameTransportRun(Segment left, Segment right) {
-        return right.edge().isVerticalTransport()
-                && left.edge().edgeType() == right.edge().edgeType()
-                && left.edge().indoor() == right.edge().indoor()
-                && (Objects.equals(left.edge().ownerLayerId(), right.edge().ownerLayerId())
-                    || left.edge().edgeType() == EdgeType.ELEVATOR && !left.shared() && left.building() != null)
-                && left.shared() == right.shared()
-                && Objects.equals(buildingId(left.building()), buildingId(right.building()))
-                && left.direction() == right.direction();
-    }
-
     private static List<Event> transitionAndTurnEvents(GraphSnapshot graph, List<Long> nodePath,
-                                                       List<Segment> segments) {
+                                                       List<Traversal> segments) {
         List<Event> events = new ArrayList<>();
         for (int i = 1; i <= nodePath.size() - 2; i++) {
-            Segment before = segments.get(i - 1);
-            Segment after = segments.get(i);
+            Traversal before = segments.get(i - 1);
+            Traversal after = segments.get(i);
             EdgeRef incoming = before.edge();
             EdgeRef outgoing = after.edge();
 
@@ -241,18 +218,16 @@ public final class StepExtractor {
     }
 
     private static List<RouteStep> buildSteps(GraphSnapshot graph, List<Long> nodePath,
-                                              List<Long> edgePath, List<Segment> segments, List<Event> events) {
+                                              List<Long> edgePath, List<Traversal> segments, List<Event> events) {
         List<RouteStep> steps = new ArrayList<>(events.size());
         for (Event event : events) {
             int start = event.index();
             int end = event.endIndex();
 
             double distance = 0;
-            double timeWeight = 0;
             for (int e = start; e < end; e++) {
                 EdgeRef edge = graph.edge(edgePath.get(e));
                 distance += edge.walkingDistanceMeters();
-                timeWeight += edge.weight();
             }
             EdgeRef representative = representativeEdge(graph, edgePath, start);
             GraphNode startNode = graph.node(nodePath.get(start));
@@ -263,7 +238,7 @@ public final class StepExtractor {
                     startNode.lng(),
                     bearing(graph, nodePath, edgePath, start),
                     distance,
-                    Math.round(timeWeight / WALKING_SPEED_MPS),
+                    Math.round(TravelTimePolicy.seconds(graph, nodePath, edgePath, start, end)),
                     new RouteStep.PolylineRange(start, end),
                     context(graph, nodePath.get(start), segments, event),
                     event.meta(),
@@ -317,8 +292,8 @@ public final class StepExtractor {
     }
 
     private static RouteStep.StepContext context(GraphSnapshot graph, long nodeId,
-                                                 List<Segment> segments, Event event) {
-        Segment segment = segments.isEmpty() ? null : segments.get(Math.min(event.index(), segments.size() - 1));
+                                                 List<Traversal> segments, Event event) {
+        Traversal segment = segments.isEmpty() ? null : segments.get(Math.min(event.index(), segments.size() - 1));
         boolean indoor = segment != null && segment.edge().indoor();
         if (segment != null && segment.shared()) {
             return new RouteStep.StepContext(indoor, null, null, null, 0);
@@ -390,7 +365,7 @@ public final class StepExtractor {
         private InstructionWriter() {
         }
 
-        static String write(GraphSnapshot graph, Event event, List<Long> nodePath, List<Segment> segments) {
+        static String write(GraphSnapshot graph, Event event, List<Long> nodePath, List<Traversal> segments) {
             GraphNode node = graph.node(nodePath.get(event.index()));
             return switch (event.type()) {
                 case DEPART -> depart(graph, node);
@@ -417,7 +392,7 @@ public final class StepExtractor {
             return label == null ? "목적지에 도착했습니다" : label + "에 도착했습니다";
         }
 
-        private static String enterBuilding(Segment segment) {
+        private static String enterBuilding(Traversal segment) {
             GraphNode building = segment.building();
             if (segment.shared()) {
                 return "실내 공용 통로로 이동하세요";
@@ -427,7 +402,7 @@ public final class StepExtractor {
                     : building.name() + " 안으로 들어가세요";
         }
 
-        private static String exitBuilding(Segment before, Segment after) {
+        private static String exitBuilding(Traversal before, Traversal after) {
             if (after.edge().indoor()) {
                 String name = before.building() == null ? null : before.building().name();
                 return name == null ? "공용 통로로 이동하세요" : name + "에서 공용 통로로 이동하세요";
@@ -472,14 +447,4 @@ public final class StepExtractor {
         }
     }
 
-    private record Segment(EdgeRef edge, GraphNode from, GraphNode to, GraphNode building, boolean shared) {
-        Long visibleBuildingId() {
-            return edge.indoor() ? buildingId(building) : null;
-        }
-
-        int direction() {
-            return shared || from.floor() == null || to.floor() == null
-                    ? 0 : Integer.compare(to.floorOrder(), from.floorOrder());
-        }
-    }
 }

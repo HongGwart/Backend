@@ -45,7 +45,7 @@ class MovementStepTest {
                 StepType.DEPART, StepType.WALK, StepType.FLOOR_CHANGE, StepType.WALK, StepType.ARRIVE);
         assertThat(steps).extracting(RouteStep::distanceMeters)
                 .containsExactly(0.0, 12.0, transport == EdgeType.ELEVATOR ? 0.0 : 9.0, 24.0, 0.0);
-        assertThat(steps).extracting(RouteStep::durationSeconds).containsExactly(0L, 10L, 8L, 20L, 0L);
+        assertThat(steps).extracting(RouteStep::durationSeconds).containsExactly(0L, 10L, transport == EdgeType.ELEVATOR ? 52L : 8L, 20L, 0L);
         assertThat(steps.get(2).polylineRange()).isEqualTo(new RouteStep.PolylineRange(1, 2));
         assertThat(steps.get(3).context().floor()).isEqualTo("5");
         assertPartition(steps, 3);
@@ -64,7 +64,7 @@ class MovementStepTest {
         assertThat(steps).extracting(RouteStep::type).containsExactly(
                 StepType.DEPART, StepType.FLOOR_CHANGE, StepType.WALK, StepType.ARRIVE);
         assertThat(steps).extracting(RouteStep::distanceMeters).containsExactly(0.0, 0.0, 12.0, 0.0);
-        assertThat(steps.get(1).durationSeconds()).isEqualTo(8);
+        assertThat(steps.get(1).durationSeconds()).isEqualTo(52);
         assertPartition(steps, 3);
     }
 
