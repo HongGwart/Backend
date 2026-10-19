@@ -65,6 +65,12 @@ public record RouteResponse(
             long durationSeconds,
             @Schema(description = "층 이동 안내 횟수(FLOOR_CHANGE step 수). 1층에서 5층까지 계단으로 한 번에 오르면 1이다.")
             int floorChanges,
+            @Schema(description = "전체 거리 중 실내 간선 거리의 비율(%). 정수로 반올림하며, 거리가 0이면 0이다.")
+            int indoorPercent,
+            @Schema(description = "경로의 엘리베이터 중 하나라도 혼잡 시간대에 도착하면 true. "
+                    + "혼잡 시간대는 평일 9시~18시 각 정각의 10분 전부터 정각 직전까지(8:50~9:00, …, 17:50~18:00)이고, "
+                    + "요청 시각에 엘리베이터까지의 보행 시간을 더한 도착 예상 시각으로 판정한다. 경로 탐색에는 반영하지 않는다.")
+            boolean elevatorCongested,
             @Schema(description = "polyline 전체를 감싸는 영역. 지도 초기 줌·중심 맞춤에 쓴다.")
             BoundDto bound,
             @Schema(description = "경로가 지나는 시설별 간선 수")
@@ -75,6 +81,8 @@ public record RouteResponse(
                     summary.distanceMeters(),
                     summary.durationSeconds(),
                     summary.floorChanges(),
+                    summary.indoorPercent(),
+                    summary.elevatorCongested(),
                     new BoundDto(summary.bound().minLat(), summary.bound().minLng(),
                             summary.bound().maxLat(), summary.bound().maxLng()),
                     new FeaturesDto(summary.features().stairs(), summary.features().elevators(),
@@ -195,7 +203,8 @@ public record RouteResponse(
                             step.context().buildingName(), step.context().floor(), step.context().floorOrder()),
                     step.meta() == null ? null : new FloorChangeMetaDto(
                             step.meta().fromFloor(), step.meta().toFloor(),
-                            step.meta().fromFloorOrder(), step.meta().toFloorOrder(), step.meta().transport().name()),
+                            step.meta().fromFloorOrder(), step.meta().toFloorOrder(), step.meta().transport().name(),
+                            step.meta().congested()),
                     step.road(),
                     step.landmark() == null ? null : new LandmarkDto(
                             step.landmark().nodeId(), step.landmark().name(),
@@ -232,7 +241,10 @@ public record RouteResponse(
             @Schema(description = "도착 층 순서값. 층을 비교할 수 없으면 0이다.")
             int toFloorOrder,
             @Schema(description = "이동 수단", allowableValues = {"STAIR", "ELEVATOR"})
-            String transport
+            String transport,
+            @Schema(description = "엘리베이터 도착 예상 시각이 혼잡 시간대이면 true. 계단이면 항상 false다. "
+                    + "판정 규칙은 summary.elevatorCongested와 같다.")
+            boolean congested
     ) {
     }
 

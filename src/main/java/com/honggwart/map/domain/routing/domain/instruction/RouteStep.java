@@ -30,6 +30,11 @@ public record RouteStep(
         Landmark landmark
 ) {
 
+    public RouteStep withMeta(FloorChangeMeta meta) {
+        return new RouteStep(type, instruction, lat, lng, bearing, distanceMeters, durationSeconds,
+                polylineRange, context, meta, road, landmark);
+    }
+
     /** {@code [start, end]} — 끝 인덱스는 다음 step의 시작 인덱스와 공유된다. */
     public record PolylineRange(int start, int end) {
     }
@@ -58,11 +63,24 @@ public record RouteStep(
     /**
      * FLOOR_CHANGE 전용 메타. 공용 계단·엘리베이터처럼 건물 층을 비교할 수 없으면
      * 두 층은 null, 순서는 0이며 이동 수단만 안내한다.
+     *
+     * @param congested 엘리베이터 도착 예상 시각이 혼잡 시간대인지 ({@link ElevatorCongestion}).
+     *                  StepExtractor는 시각을 모르므로 false로 만들고, RouteService가 채운다.
      */
     public record FloorChangeMeta(String fromFloor, String toFloor,
-                                  int fromFloorOrder, int toFloorOrder, EdgeType transport) {
+                                  int fromFloorOrder, int toFloorOrder, EdgeType transport,
+                                  boolean congested) {
+        public FloorChangeMeta(String fromFloor, String toFloor,
+                               int fromFloorOrder, int toFloorOrder, EdgeType transport) {
+            this(fromFloor, toFloor, fromFloorOrder, toFloorOrder, transport, false);
+        }
+
         public FloorChangeMeta(int fromFloor, int toFloor, EdgeType transport) {
             this(Integer.toString(fromFloor), Integer.toString(toFloor), fromFloor, toFloor, transport);
+        }
+
+        public FloorChangeMeta withCongested(boolean congested) {
+            return new FloorChangeMeta(fromFloor, toFloor, fromFloorOrder, toFloorOrder, transport, congested);
         }
     }
 

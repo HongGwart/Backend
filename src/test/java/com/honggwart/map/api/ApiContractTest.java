@@ -191,6 +191,9 @@ class ApiContractTest extends IntegrationTest {
                     .andExpect(jsonPath("$.routes[0].summary.distanceMeters").value(177.0))
                     .andExpect(jsonPath("$.routes[0].summary.durationSeconds").exists())
                     .andExpect(jsonPath("$.routes[0].summary.floorChanges").value(0))
+                    // 실내 54m + 29m = 83m / 177m = 46.9% → 반올림 47
+                    .andExpect(jsonPath("$.routes[0].summary.indoorPercent").value(47))
+                    .andExpect(jsonPath("$.routes[0].summary.elevatorCongested").isBoolean())
                     .andExpect(jsonPath("$.routes[0].summary.bound.minLat").exists())
                     .andExpect(jsonPath("$.routes[0].summary.bound.maxLng").exists())
                     .andExpect(jsonPath("$.routes[0].summary.features.stairs").value(0))

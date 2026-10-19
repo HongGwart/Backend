@@ -96,6 +96,8 @@ GET /api/route?fromNodeId=103&toNodeId=201&mode=SHORTEST
       "distanceMeters": 177.0,        // 가중치 적용 전 raw weight(미터) 합
       "durationSeconds": 148,         // 추정 보행 시간 (거리 / 1.2 m/s)
       "floorChanges": 0,              // FLOOR_CHANGE step 수
+      "indoorPercent": 47,            // 전체 거리 중 실내 거리 비율(%, 반올림)
+      "elevatorCongested": false,     // 혼잡 시간대에 도착하는 엘리베이터가 있는지
       "bound": {                      // 경로 전체 바운딩 박스 (클라 지도 auto-fit)
         "minLat": 37.551,    "minLng": 126.92525,
         "maxLat": 37.55175,  "maxLng": 126.9265
@@ -192,7 +194,8 @@ GET /api/route?fromNodeId=103&toNodeId=201&mode=SHORTEST
   "distanceMeters": 34.0, "durationSeconds": 28,
   "polylineRange": [2, 7],
   "context": { "indoor": true, "buildingNodeId": 1, "buildingName": "공학관", "floor": "5", "floorOrder": 5 },
-  "meta": { "fromFloor": "1", "toFloor": "5", "fromFloorOrder": 1, "toFloorOrder": 5, "transport": "STAIR" },
+  "meta": { "fromFloor": "1", "toFloor": "5", "fromFloorOrder": 1, "toFloorOrder": 5, "transport": "STAIR",
+            "congested": false },
   "road": null, "landmark": null
 }
 ```
@@ -237,6 +240,8 @@ GET /api/route?fromNodeId=103&toNodeId=201&mode=SHORTEST
 
 - `distanceMeters`: 가중치 적용 전 raw weight(미터) 합. `durationSeconds`: 추정 보행 시간(거리 / 1.2 m/s, 반올림).
 - `floorChanges`: 층 이동 안내 횟수, 즉 `steps[]`의 `FLOOR_CHANGE` 개수다. 간선 수가 아니다 — 1층에서 5층까지 계단으로 한 번에 오르면 계단 간선이 여러 개여도 1이다.
+- `indoorPercent`: 전체 거리 중 실내 간선(`edge.is_indoor = true`) 거리의 비율(%)을 **반올림한 정수**. 실내 판정 기준은 `polyline[].indoor`와 같다. 거리가 0이면(출발지 = 목적지) 0이다. 예시는 실내 83m(54m + 29m) / 177m = 46.9% → 47.
+- `elevatorCongested`: 경로의 엘리베이터 중 하나라도 혼잡 시간대에 도착하면 `true`. 어느 엘리베이터인지는 해당 `FLOOR_CHANGE` step의 `meta.congested`로, 어느 건물인지는 그 step의 `context.buildingName`으로 알 수 있다(공용 구간 엘리베이터는 null). 판정 규칙은 아래 "엘리베이터 혼잡 판정" 참조.
 - `bound`: 전체 polyline을 감싸는 최소/최대 위경도(`{minLat,minLng,maxLat,maxLng}`). 클라이언트 지도 초기 줌/센터링용. (Naver의 `[lng,lat]` 배열 대신 우리 `{lat,lng}` 관례를 따른 객체 형태.)
 - `features`: 선택된 경로가 통과한 시설 횟수. `EdgeType`에서 집계 — `stairs`(STAIR), `elevators`(ELEVATOR), `doors`(DOOR 간선 통과 수). `crosswalks`는 `edge.properties.crosswalk==true` 카운트(미모델링 시 0). RAMP(경사로) 및 Naver의 overpass/underpass/escalator/steppingstone은 본 도메인 비대상이라 제외.
   - `doors`는 건물 출입 횟수가 아니다. 실내외 전환은 `edge.is_indoor`가 바뀌는 지점이고 `DOOR` 타입과 항상 일치하지 않는다.
@@ -291,14 +296,23 @@ Naver `summary.ways[]`에 대응하되, 노드 id 기반이라 검색·상세 AP
 **FLOOR_CHANGE.meta**
 
 ```json
-{ "fromFloor": "1", "toFloor": "5", "fromFloorOrder": 1, "toFloorOrder": 5, "transport": "ELEVATOR" }
+{ "fromFloor": "1", "toFloor": "5", "fromFloorOrder": 1, "toFloorOrder": 5, "transport": "ELEVATOR", "congested": true }
 ```
 
 - `fromFloor` / `toFloor`: 이동 전후 층 표기. 공용 구간의 계단·엘리베이터처럼 건물 층을 비교할 수 없으면 둘 다 null이다.
 - `fromFloorOrder` / `toFloorOrder`: 이동 전후 층 순서값. 오르내림 방향은 이 값으로 판정한다. 층을 비교할 수 없으면 둘 다 0이다.
 - `transport`: `STAIR` | `ELEVATOR` (해당 구간 Edge.edge_type에서 도출).
+- `congested`: 이 엘리베이터의 도착 예상 시각이 혼잡 시간대이면 `true`. 계단(`STAIR`)은 항상 `false`다.
 - 같은 수단의 계단·엘리베이터 간선이 이어지면 step 하나로 묶는다. 수단·실내 여부·소유 레이어·건물·공용 구간 여부·오르내림 방향 중 하나라도 바뀌면 나눈다.
 - 건물 안 계단·엘리베이터를 지나도 출발 층과 도착 층의 `floor`가 같으면 `FLOOR_CHANGE`를 만들지 않는다. 공용 구간의 계단·엘리베이터는 층을 비교할 수 없으므로 항상 만든다.
+
+**엘리베이터 혼잡 판정**
+
+실시간 데이터가 아니라 시간표 규칙이다. 수업이 정각에 시작해 그 직전에 엘리베이터가 붐비는 것을 반영한다.
+
+- **혼잡 시간대**: 평일(월~금) 9시~18시의 각 정각 10분 전부터 정각 직전까지, 즉 `[HH:50, HH+1:00)`. 8:50~9:00부터 17:50~18:00까지 10개 구간이다. 정각(9:00:00)은 포함하지 않는다. 공휴일은 구분하지 않는다.
+- **기준 시각**: 요청 시각이 아니라 **그 엘리베이터에 도착할 예상 시각**이다. 요청 시각(서버 기준 `Asia/Seoul`)에 그 step 앞 step들의 `durationSeconds` 합을 더한다. 8:45에 요청해도 엘리베이터까지 6분을 걸으면 8:51 도착이라 혼잡이다.
+- 판정 결과는 경로 탐색과 가중치에 **반영하지 않는다**. 같은 경로가 나오고 안내 정보만 붙는다.
 
 **Naver 길찾기 응답과의 대응** (`naver_map_response_example.json`)
 
@@ -317,7 +331,7 @@ Naver `summary.ways[]`에 대응하되, 노드 id 기반이라 검색·상세 AP
 | `steps[].path` `"lng,lat lng,lat …"` | 루트 단위 `polyline[]` + `steps[].polylineRange` |
 | `steps[].poi` | `steps[].landmark` (+ `nodeId`) |
 | `steps[].road` | `steps[].road` (실내는 복도명) |
-| — | `polyline[].floor`/`floorOrder`/`indoor`, `steps[].context`, `FLOOR_CHANGE.meta`, `summary.floorChanges` ← 실내 라우팅 고유 |
+| — | `polyline[].floor`/`floorOrder`/`indoor`, `steps[].context`, `FLOOR_CHANGE.meta`, `summary.floorChanges`/`indoorPercent`/`elevatorCongested` ← 실내 라우팅 고유 |
 
 **의도적으로 채택하지 않은 것**
 

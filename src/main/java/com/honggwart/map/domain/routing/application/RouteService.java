@@ -1,5 +1,7 @@
 package com.honggwart.map.domain.routing.application;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -20,6 +22,7 @@ import com.honggwart.map.domain.routing.domain.algorithm.Dijkstra;
 import com.honggwart.map.domain.routing.domain.graph.EdgeRef;
 import com.honggwart.map.domain.routing.domain.graph.GraphNode;
 import com.honggwart.map.domain.routing.domain.graph.GraphSnapshot;
+import com.honggwart.map.domain.routing.domain.instruction.ElevatorCongestion;
 import com.honggwart.map.domain.routing.domain.instruction.RouteStep;
 import com.honggwart.map.domain.routing.domain.instruction.StepExtractor;
 import com.honggwart.map.domain.routing.domain.instruction.StepType;
@@ -39,10 +42,12 @@ public class RouteService {
 
     private final GraphRegistry graphRegistry;
     private final NodeRepository nodeRepository;
+    private final Clock clock;
 
-    public RouteService(GraphRegistry graphRegistry, NodeRepository nodeRepository) {
+    public RouteService(GraphRegistry graphRegistry, NodeRepository nodeRepository, Clock clock) {
         this.graphRegistry = graphRegistry;
         this.nodeRepository = nodeRepository;
+        this.clock = clock;
     }
 
     /**
@@ -56,6 +61,8 @@ public class RouteService {
         // [모드 무관 — 1회만 수행]
         Endpoints from = resolveEndpoints(fromNodeId);
         Endpoints to = resolveEndpoints(toNodeId);
+        // 엘리베이터 혼잡 판정의 출발 시각. 모든 모드가 같은 기준을 쓴다.
+        LocalDateTime departure = LocalDateTime.now(clock);
 
         GraphSnapshot graph = graphRegistry.snapshot();
         List<RouteResult> results = new ArrayList<>();
@@ -68,7 +75,7 @@ public class RouteService {
             Optional<Dijkstra.Result> found =
                     Dijkstra.search(graph, from.candidates(), to.candidates(), mode);
             // 이 모드에서 경로가 없으면 결과에서 빠질 뿐, 다른 모드는 계속 계산한다.
-            found.ifPresent(result -> results.add(assemble(graph, mode, result, from, to)));
+            found.ifPresent(result -> results.add(assemble(graph, mode, result, from, to, departure)));
         }
         return List.copyOf(results);
     }
@@ -103,8 +110,8 @@ public class RouteService {
         return new Endpoints(nodeId, fallback, false);
     }
 
-    private RouteResult assemble(GraphSnapshot graph, RoutingMode mode,
-                                 Dijkstra.Result result, Endpoints from, Endpoints to) {
+    private RouteResult assemble(GraphSnapshot graph, RoutingMode mode, Dijkstra.Result result,
+                                 Endpoints from, Endpoints to, LocalDateTime departure) {
         List<Long> nodePath = result.nodePath();
         List<Long> edgePath = result.edgePath();
 
@@ -116,7 +123,8 @@ public class RouteService {
                     node.lat(), node.lng(), node.floor(), node.floorOrder(), indoorFlags.get(i)));
         }
 
-        List<RouteStep> steps = StepExtractor.extract(graph, nodePath, edgePath);
+        List<RouteStep> steps = ElevatorCongestion.mark(
+                StepExtractor.extract(graph, nodePath, edgePath), departure);
         List<EdgeRef> edges = edgePath.stream().map(graph::edge).toList();
 
         return new RouteResult(
@@ -132,14 +140,20 @@ public class RouteService {
                                           List<RouteResult.PolylinePoint> polyline) {
         // 사용자에게 보이는 거리는 raw weight 합이다. 모드 배수는 탐색에만 쓴다.
         double distance = edges.stream().mapToDouble(EdgeRef::weight).sum();
+        double indoorDistance = edges.stream().filter(EdgeRef::indoor).mapToDouble(EdgeRef::weight).sum();
+        int indoorPercent = distance == 0 ? 0 : (int) Math.round(indoorDistance * 100 / distance);
         int floorChanges = (int) steps.stream()
                 .filter(step -> step.type() == StepType.FLOOR_CHANGE)
                 .count();
+        boolean elevatorCongested = steps.stream()
+                .anyMatch(step -> step.meta() != null && step.meta().congested());
 
         return new RouteResult.Summary(
                 distance,
                 Math.round(distance / WALKING_SPEED_MPS),
                 floorChanges,
+                indoorPercent,
+                elevatorCongested,
                 bound(polyline),
                 features(edges));
     }
