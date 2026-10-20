@@ -11,6 +11,8 @@ import com.honggwart.map.domain.node.dao.NodeRepository;
 import com.honggwart.map.domain.node.domain.Node;
 import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.domain.node.domain.event.NodePersistedEvent;
+import com.honggwart.map.domain.place.application.PlaceCatalog;
+import com.honggwart.map.domain.place.application.PlaceCommands;
 import com.honggwart.map.domain.routing.domain.event.GraphChangedEvent;
 import com.honggwart.map.global.exception.CustomException;
 import com.honggwart.map.global.exception.ErrorCode;
@@ -38,11 +40,15 @@ public class GraphTransferService {
     private final EntityManager entityManager;
     private final ApplicationEventPublisher events;
     private final ObjectMapper json;
+    private final PlaceCommands places;
+    private final PlaceCatalog placeCatalog;
 
     public GraphTransferService(NodeRepository nodes, EdgeRepository edges, MapLayerRepository layers,
-                                EntityManager entityManager, ApplicationEventPublisher events, ObjectMapper json) {
+                                EntityManager entityManager, ApplicationEventPublisher events, ObjectMapper json,
+                                PlaceCommands places, PlaceCatalog placeCatalog) {
         this.nodes = nodes; this.edges = edges; this.layers = layers;
         this.entityManager = entityManager; this.events = events; this.json = json;
+        this.places = places; this.placeCatalog = placeCatalog;
     }
 
     @Transactional(readOnly = true)
@@ -124,6 +130,7 @@ public class GraphTransferService {
             updated.put(id, layer.getRevision());
         }
         nodes.flush(); edges.flush(); layers.flush();
+        places.nodesSaved(current.movingNodes.stream().map(Node::getId).toList());
         current.movingNodes.forEach(n -> events.publishEvent(new NodePersistedEvent(n.getId())));
         events.publishEvent(new GraphChangedEvent());
         return new Preview(reviewed.targetLayerId(), reviewed.nodeIds(), reviewed.edgeIds(),
@@ -142,6 +149,8 @@ public class GraphTransferService {
         if (movingNodes.size() != selectedNodes.size()) invalid("선택한 노드 중 존재하지 않는 노드가 있습니다.");
         if (movingNodes.stream().anyMatch(n -> n.getNodeType() == NodeType.SYMBOLIC))
             invalid("건물 상징 노드는 공용 경로로 이전할 수 없습니다.");
+        for (Node node : movingNodes) places.validateNodeChange(node, node.getName(), node.getNodeType(),
+                null, "0", 0, node.getRoomNumber(), node.isSearchable());
         List<Edge> allEdges = edges.findAllWithNodes();
         Set<Long> foundEdges = allEdges.stream().map(Edge::getId).collect(Collectors.toSet());
         if (!foundEdges.containsAll(selectedEdges)) invalid("선택한 간선 중 존재하지 않는 간선이 있습니다.");
@@ -231,6 +240,12 @@ public class GraphTransferService {
                 e.getFromNode().getId(), e.getToNode().getId(), e.getEditorFeatureId(), e.getEditorSegmentIndex(),
                 e.getWeight(), e.getWeightMode(), e.getEdgeType(), e.isIndoor(), e.isBidirectional(),
                 canonical(e.getProperties()), persistedTimestamp(e.getUpdatedAt()))).toList());
+        Set<Long> endpointIds = endpoints.stream().map(Node::getId).collect(Collectors.toSet());
+        state.put("places", placeCatalog.all().stream()
+                .filter(place -> place.members().stream().anyMatch(member -> endpointIds.contains(member.nodeId())))
+                .map(place -> Arrays.asList(place.id(), place.version(), place.status(), place.legacyNodeId(),
+                        place.members().stream().map(member -> Arrays.asList(member.nodeId(), member.role(), member.primary())).toList()))
+                .toList());
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(json.writeValueAsBytes(state))); }
         catch (Exception e) { throw new IllegalStateException("이전 미리보기 서명을 만들 수 없습니다.", e); }
     }

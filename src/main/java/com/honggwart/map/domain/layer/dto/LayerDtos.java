@@ -1,6 +1,8 @@
 package com.honggwart.map.domain.layer.dto;
 
 import com.honggwart.map.domain.layer.domain.LayerKind;
+import com.honggwart.map.domain.place.application.PlaceCommands.ChangeSet;
+import com.honggwart.map.domain.place.domain.PlaceView;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -39,8 +41,10 @@ public final class LayerDtos {
             this(name, buildingCode, buildingName, floor, floorOrder, expectedRevision, null);
         }
     }
-    public record DeleteRequest(@NotBlank String confirmationName, long expectedRevision, Integer protocolVersion) {
-        public DeleteRequest(String name, long revision) { this(name, revision, null); }
+    public record DeleteRequest(@NotBlank String confirmationName, long expectedRevision, Integer protocolVersion,
+                                ChangeSet placeChanges, Map<Long,Long> referenceRevisions) {
+        public DeleteRequest(String name, long revision) { this(name, revision, null, null, null); }
+        public DeleteRequest(String name, long revision, Integer version) { this(name, revision, version, null, null); }
     }
     public record Summary(long id, String name, Long buildingNodeId, String buildingCode,
                           String buildingName, String floor, int floorOrder, long revision,
@@ -49,19 +53,29 @@ public final class LayerDtos {
     public record SnapshotRequest(long expectedRevision,
                                   @Schema(description = "Owned GeoJSON FeatureCollection; references are separate") Map<String,Object> geojson,
                                   List<ImageTransform> images, Integer protocolVersion,
-                                  NodeLocation defaultLocation, Map<Long,Long> referenceRevisions) {
+                                  NodeLocation defaultLocation, Map<Long,Long> referenceRevisions,
+                                  ChangeSet placeChanges) {
         public SnapshotRequest(long revision, Map<String,Object> geojson, List<ImageTransform> images) {
-            this(revision, geojson, images, null, null, null);
+            this(revision, geojson, images, null, null, null, null);
+        }
+        public SnapshotRequest(long revision, Map<String,Object> geojson, List<ImageTransform> images,
+                               Integer version, NodeLocation location, Map<Long,Long> references) {
+            this(revision, geojson, images, version, location, references, null);
         }
     }
     public record Snapshot(long layerId, long revision, Map<String,Object> geojson,
                            List<ImageMeta> images, int protocolVersion, NodeLocation defaultLocation,
                            Map<Long,Long> referenceRevisions, List<Map<String,Object>> references,
-                           List<Location> locations) {
+                           List<Location> locations, List<PlaceView> places) {
         public Snapshot(long layerId, long revision, Map<String,Object> geojson, List<ImageMeta> images,
                         int protocolVersion, NodeLocation defaultLocation, Map<Long,Long> referenceRevisions,
                         List<Map<String,Object>> references) {
-            this(layerId,revision,geojson,images,protocolVersion,defaultLocation,referenceRevisions,references,List.of());
+            this(layerId,revision,geojson,images,protocolVersion,defaultLocation,referenceRevisions,references,List.of(),List.of());
+        }
+        public Snapshot(long layerId, long revision, Map<String,Object> geojson, List<ImageMeta> images,
+                        int protocolVersion, NodeLocation defaultLocation, Map<Long,Long> referenceRevisions,
+                        List<Map<String,Object>> references, List<Location> locations) {
+            this(layerId,revision,geojson,images,protocolVersion,defaultLocation,referenceRevisions,references,locations,List.of());
         }
     }
     public record ImageTransform(UUID id, double opacity, double scale, double rotation,

@@ -19,7 +19,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-@Import({PlaceInfoService.class, PlaceInfoReadRepository.class})
+@Import({PlaceInfoService.class, PlaceInfoReadRepository.class, com.honggwart.map.domain.place.application.PlaceCatalog.class})
 class PlaceInfoInventoryTest extends RepositoryTest {
     @Autowired NodeRepository nodes;
     @Autowired FacilityRepository facilities;

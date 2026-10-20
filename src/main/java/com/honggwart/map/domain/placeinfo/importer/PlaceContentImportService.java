@@ -74,6 +74,14 @@ public final class PlaceContentImportService {
         Map<Long, Map<String, Object>> buildings = indexed("SELECT * FROM building_profile" + (apply ? " FOR UPDATE" : ""), "building_node_id");
         Map<Long, Map<String, Object>> profiles = indexed("SELECT * FROM facility_profile" + (apply ? " FOR UPDATE" : ""), "facility_id");
         Map<Long, Map<String, Object>> facilities = indexed("SELECT * FROM facility", "id");
+        // V9-mapped facilities use the canonical profile as their only content source.
+        // Unmapped legacy facilities retain the V8 contract during staged rollout.
+        if(Boolean.TRUE.equals(jdbc.queryForObject("select to_regclass('place_facility_profile') is not null",Map.of(),Boolean.class))) {
+            jdbc.queryForList("""
+                select p.*,f.id as facility_id,p.place_id as canonical_place_id from facility f
+                  join place_facility_profile p on p.place_id=f.place_id
+                """+(apply?" for update of p":""),Map.of()).forEach(row->profiles.put(number(row,"facility_id"),row));
+        }
 
         Map<String, String> sourceNames = new LinkedHashMap<>();
         for (BuildingContent content : list(document.buildings())) {
@@ -109,7 +117,17 @@ public final class PlaceContentImportService {
 
         // A single rejected row prevents every write in the source file.
         if (!review.errors.isEmpty()) return review.report(false);
-        if (apply) for (Change change : review.changes) write(change);
+        if (apply) for (Change change : review.changes) {
+            write(change);
+            if(change.table().equals("place_facility_profile")) {
+                // The standalone importer has no Spring event bus. Queue durable cache invalidation.
+                jdbc.update("""
+                    insert into search_index_failure(place_id,last_error) values(:id,'Content import requires refresh')
+                    on conflict(place_id) do update set last_error=excluded.last_error,updated_at=now()
+                    """,Map.of("id",change.id()));
+                jdbc.update("update place set version=version+1,updated_at=now() where id=:id",Map.of("id",change.id()));
+            }
+        }
         return review.report(apply);
     }
 
@@ -311,7 +329,7 @@ public final class PlaceContentImportService {
             }
             for (Long id : targetFacilities) {
                 Map<String, Object> existing = profiles.get(id);
-                if (existing != null && !content.sourceRecordKey().equals(string(existing, "source_record_key"))) {
+                if (existing != null && string(existing,"source_record_key") != null && !content.sourceRecordKey().equals(string(existing, "source_record_key"))) {
                     review.error(record, "SOURCE_RECORD_CONFLICT", "A facility profile is already bound to a different source record.");
                 }
             }
@@ -327,7 +345,9 @@ public final class PlaceContentImportService {
             values.put("operating_hours_text", preserved(content.operatingHoursText(), existing, "operating_hours_text"));
             introductions.add(values.get("introduction"));
             hours.add(values.get("operating_hours_text"));
-            changes.add(new Change("facility_profile", "facility_id", id, existing, values));
+            Object canonical = existing == null ? null : existing.get("canonical_place_id");
+            changes.add(canonical == null ? new Change("facility_profile", "facility_id", id, existing, values)
+                : new Change("place_facility_profile", "place_id", canonical, existing, values));
         }
         if (introductions.size() > 1 || hours.size() > 1) {
             review.error(record, "INCONSISTENT_SOURCE_GROUP", "All doors of one source facility must resolve to identical introduction and operating-hours text; supply reviewed text for the complete group.");
@@ -462,7 +482,7 @@ public final class PlaceContentImportService {
     private static Long nullableNumber(Object value) { return value == null ? null : ((Number) value).longValue(); }
     private static <T> List<T> list(List<T> values) { return values == null ? List.of() : values; }
 
-    private record Change(String table, String keyColumn, long id, Map<String, Object> existing, Map<String, Object> values) {}
+    private record Change(String table, String keyColumn, Object id, Map<String, Object> existing, Map<String, Object> values) {}
 
     private static final class Review {
         final List<Issue> errors = new ArrayList<>();
@@ -473,6 +493,7 @@ public final class PlaceContentImportService {
         void error(String record, String code, String message) { errors.add(new Issue(record, code, message)); }
         void add(String table, String key, long id, Map<String, Object> old, Map<String, Object> values) { add(new Change(table, key, id, old, values)); }
         void add(Change change) {
+            if(changes.stream().anyMatch(c -> c.table().equals(change.table()) && c.id().equals(change.id()))) return;
             if (change.existing() != null && change.values().entrySet().stream().allMatch(e -> Objects.equals(e.getValue(), change.existing().get(e.getKey())))) unchanged++;
             else changes.add(change);
         }

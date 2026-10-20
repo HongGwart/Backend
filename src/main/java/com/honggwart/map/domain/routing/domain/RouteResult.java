@@ -1,6 +1,7 @@
 package com.honggwart.map.domain.routing.domain;
 
 import java.util.List;
+import java.util.UUID;
 
 import com.honggwart.map.domain.routing.domain.instruction.RouteStep;
 
@@ -50,16 +51,15 @@ public record RouteResult(
     }
 
     /**
-     * @param nodeId        사용자가 검색·지정한 노드
-     * @param name          {@code nodeId} 노드의 표시명. 마커 라벨용.
-     * @param lat           {@code nodeId} 노드의 좌표. <b>{@code usedNodeId}가 아니라 검색 노드
-     *                      기준</b>이다 — 사용자가 고른 것은 "공학관"이지 자동 선택된 "정문"이 아니고,
-     *                      출입구 좌표는 이미 {@code polyline}의 양 끝에 있어 중복이기 때문이다.
-     * @param usedNodeId    실제로 경로가 출발/도착한 노드. 검색 노드가 SYMBOLIC이면 그 자손 ENTRANCE 중 하나다.
-     * @param entranceName  {@code usedNodeId} 노드의 이름. 출입구가 아니면 null.
-     * @param multiEntrance 검색 노드가 ENTRANCE 자손을 2개 이상 가질 때 true (클라 UI 힌트).
+     * @param nodeId        요청한 노드 ID. placeId 요청이면 null.
+     * @param placeId       해석한 장소 ID. 미등록 일반 노드는 null.
+     * @param name          장소 또는 미등록 노드의 표시명.
+     * @param lat           요청 노드 또는 검수된 대표 접근점의 표시 좌표. 없으면 null.
+     * @param usedNodeId    실제 선택된 물리 접근점. 장소로 해석된 POI도 요청 nodeId와 다를 수 있다.
+     * @param entranceName  선택한 장소 접근점의 이름. 미등록 일반 노드는 null.
+     * @param multiEntrance 장소에 명시적으로 연결된 접근점이 두 개 이상이면 true.
      */
-    public record Endpoint(long nodeId, String name, double lat, double lng,
+    public record Endpoint(Long nodeId, UUID placeId, String name, Double lat, Double lng,
                            long usedNodeId, String entranceName, boolean multiEntrance) {
     }
 
