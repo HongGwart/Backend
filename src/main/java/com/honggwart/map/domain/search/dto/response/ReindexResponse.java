@@ -1,5 +1,9 @@
 package com.honggwart.map.domain.search.dto.response;
 
-/** 전체 재색인 결과. 색인된 도큐먼트 수를 돌려준다(SEARCH.md §6). */
+/**
+ * 해당 API가 대상으로 하는 문서 수. /places/reindex는 장소 수이고,
+ * /reindex는 장소 모드에서 장소 수, 기존 모드에서 노드 수다.
+ * 장소 모드의 /reindex는 미매핑 검색용 노드 인덱스도 동기화하지만 합산하지 않는다.
+ */
 public record ReindexResponse(int indexed) {
 }

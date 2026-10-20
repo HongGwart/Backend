@@ -29,6 +29,20 @@ public class PlaceCatalog {
         Map<UUID,PlaceView> places=new HashMap<>();findAll(new HashSet<>(mapping.values())).forEach(p->places.put(p.id(),p));
         Map<Long,PlaceView> result=new LinkedHashMap<>();mapping.forEach((node,id)->result.put(node,places.get(id)));return result;
     }
+    public record SearchEligibility(List<UUID> placeIds, List<Long> unmappedNodeIds) {}
+
+    /** Read both identities in one DB snapshot; an unreviewed node remains a node. */
+    public SearchEligibility searchEligibility() {
+        List<UUID> placeIds = jdbc.query("""
+                select id from place where searchable and status='ACTIVE' order by id
+                """, Map.of(), (rs, i) -> rs.getObject("id", UUID.class));
+        List<Long> nodeIds = jdbc.queryForList("""
+                select n.id from node n
+                 where n.searchable and not exists (select 1 from place_node pn where pn.node_id=n.id)
+                 order by n.id
+                """, Map.of(), Long.class);
+        return new SearchEligibility(placeIds, nodeIds);
+    }
     public Map<UUID,FacilityContent> facilities(Collection<UUID> ids) {
         if(ids.isEmpty())return Map.of();
         Map<UUID,FacilityContent> result=new HashMap<>();

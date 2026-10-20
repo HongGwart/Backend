@@ -2,6 +2,7 @@ package com.honggwart.map.domain.search.application;
 
 import java.util.List;
 import java.util.Map;
+import java.util.ArrayList;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -80,10 +81,6 @@ public class NodeIndexer {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
     public void onNodePersisted(NodePersistedEvent event) {
-        if (placesEnabled) {
-            placeIndex.nodeChanged(event.nodeId());
-            return;
-        }
         try {
             index(event.nodeId());
         } catch (Exception exception) {
@@ -93,9 +90,8 @@ public class NodeIndexer {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onNodeDeleted(NodeDeletedEvent event) {
-        // A deleted node no longer identifies its old owner. Place write guards emit
-        // PlaceChangedEvent with the pre-delete owner, including the final-door case.
-        if (placesEnabled) return;
+        // PlaceChangedEvent updates the former logical owner. The legacy node
+        // document must also disappear while place search is enabled.
         try {
             delete(event.nodeId());
         } catch (Exception exception) {
@@ -104,18 +100,26 @@ public class NodeIndexer {
     }
 
     /**
-     * {@code searchable = true}인 전체 노드를 재색인한다 (SEARCH.md §6).
+     * 두 검색 경로를 동기화한다. 활성화 시 반환값은 장소 문서 수이며,
+     * 비활성화 시 노드 문서 수다. 노드 인덱스는 두 모드 모두 갱신한다.
      *
      * <p>비용이 크므로 운영용이다. 노드별로 조회하면 노드 수만큼 쿼리가 나가므로
      * 별칭·시설을 한 번에 읽어 메모리에서 묶는다.
      */
     @Transactional(readOnly = true)
     public int reindexAll() {
-        if (placesEnabled) return placeIndex.rebuild();
+        int nodeCount = reindexLegacyNodes();
+        return placesEnabled ? placeIndex.rebuild() : nodeCount;
+    }
+
+    /** Legacy documents preserve unreviewed search results and flag rollback. */
+    @Transactional(readOnly = true)
+    public int reindexLegacyNodes() {
         // 색인 대상 조건은 여기에도 반드시 건다(SEARCH.md §2 — 색인 경로 양쪽 모두).
         List<Node> targets = nodeRepository.findAllBySearchableTrue();
         if (targets.isEmpty()) {
             nodeSearchRepository.deleteAll();
+            refresh();
             return 0;
         }
 
@@ -138,29 +142,40 @@ public class NodeIndexer {
     /** 단건 색인. {@code searchable=false}이거나 토큰이 없으면 색인 대신 삭제한다. */
     @Transactional(readOnly = true)
     public void index(long nodeId) {
-        if (placesEnabled) {
-            placeIndex.nodeChanged(nodeId);
-            return;
+        try {
+            indexLegacyNodeAndChildren(nodeId);
+        } finally {
+            // One index failure must not suppress synchronization of the other.
+            if (placesEnabled) placeIndex.nodeChanged(nodeId);
         }
+    }
+
+    private void indexLegacyNodeAndChildren(long nodeId) {
         Node node = nodeRepository.findById(nodeId).orElse(null);
-        if (node == null || !node.isSearchable()) {
-            // searchable이 true → false로 바뀐 경우도 삭제로 처리한다(SEARCH.md §4).
-            delete(nodeId);
-            return;
+        // A parent name/alias participates in its direct children's room tokens.
+        // Include unreviewed children even when the parent already has a place.
+        List<Node> targets = new ArrayList<>(nodeRepository.findAllByParentNodeId(nodeId));
+        if (node != null) targets.add(node);
+        else nodeSearchRepository.deleteById(String.valueOf(nodeId));
+        if (!targets.isEmpty()) {
+            Map<Long, List<NodeAlias>> aliases = aliasesFor(targets);
+            Map<Long, List<NodeAlias>> parentAliases = parentAliasesFor(targets);
+            Map<Long, Facility> facilities = facilitiesFor(targets);
+            List<NodeDocument> documents = new ArrayList<>();
+            for (Node target : targets) {
+                NodeDocument document = toDocument(target, aliases, parentAliases, facilities);
+                if (document.getTokens().isEmpty()) {
+                    nodeSearchRepository.deleteById(String.valueOf(target.getId()));
+                } else {
+                    documents.add(document);
+                }
+            }
+            if (!documents.isEmpty()) nodeSearchRepository.saveAll(documents);
         }
-        List<Node> single = List.of(node);
-        NodeDocument document = toDocument(node,
-                aliasesFor(single), parentAliasesFor(single), facilitiesFor(single));
-        if (document.getTokens().isEmpty()) {
-            delete(nodeId);
-            return;
-        }
-        nodeSearchRepository.save(document);
         refresh();
     }
 
     public void delete(long nodeId) {
-        if (placesEnabled) return;
         nodeSearchRepository.deleteById(String.valueOf(nodeId));
         refresh();
     }
