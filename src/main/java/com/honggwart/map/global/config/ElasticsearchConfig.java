@@ -45,15 +45,22 @@ public class ElasticsearchConfig implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        createIndexIfAbsent();
         if (placesEnabled) {
-            try { reconcileIndexWithDatabase(); }
+            // Unmapped nodes remain searchable through the legacy index. Its
+            // initialization cannot be skipped or hidden by a usable place alias.
+            int nodes = nodeIndexer.reindexLegacyNodes();
+            log.info("Elasticsearch 미매핑 검색용 노드 색인을 동기화했습니다: {}건", nodes);
+            try {
+                int places = placeIndex.rebuild();
+                log.info("Elasticsearch 장소 색인을 DB 기준으로 동기화했습니다: {}건", places);
+            }
             catch (RuntimeException failure) {
                 if (!placeIndex.available()) throw failure;
                 log.warn("Place rebuild failed; serving previous alias while the durable retry queue recovers it.");
             }
             return;
         }
-        createIndexIfAbsent();
         reconcileIndexWithDatabase();
     }
 
@@ -71,7 +78,6 @@ public class ElasticsearchConfig implements ApplicationRunner {
 
     /** 인덱스가 없으면 settings·mappings와 함께 생성한다. 이미 있으면 아무것도 하지 않는다. */
     public void createIndexIfAbsent() {
-        if (placesEnabled) return; // Place rebuild creates a verified candidate and switches its alias.
         IndexOperations indexOperations = elasticsearchOperations.indexOps(NodeDocument.class);
         if (indexOperations.exists()) {
             return;

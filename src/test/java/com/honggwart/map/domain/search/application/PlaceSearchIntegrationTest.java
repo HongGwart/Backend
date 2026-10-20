@@ -7,8 +7,10 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
 
 import com.honggwart.map.domain.node.domain.event.NodePersistedEvent;
+import com.honggwart.map.domain.node.domain.event.NodeDeletedEvent;
 import com.honggwart.map.domain.place.domain.event.PlaceChangedEvent;
 import com.honggwart.map.domain.search.domain.PlaceDocument;
+import com.honggwart.map.domain.search.domain.NodeDocument;
 import com.honggwart.map.domain.search.dto.response.NodeDetailResponse;
 import com.honggwart.map.domain.search.dto.response.NodeSuggestionResponse;
 import com.honggwart.map.helper.IntegrationTest;
@@ -36,6 +38,9 @@ class PlaceSearchIntegrationTest extends IntegrationTest {
     private static final UUID CAFE = UUID.fromString("c0000000-0000-0000-0000-000000000001");
     private static final long REPRESENTATIVE = 9_000_101L;
     private static final long EXTRA_DOOR = 9_000_102L;
+    private static final long UNREVIEWED_ROOM = 9_100_101L;
+    private static final long UNREVIEWED_OTHER = 9_100_102L;
+    private static final UUID REVIEWED_LATER = UUID.fromString("b0000000-0000-0000-0000-000000000003");
     @Autowired SearchService search;
     @Autowired NodeIndexer indexer;
     @Autowired PlaceIndexSync sync;
@@ -87,8 +92,10 @@ class PlaceSearchIntegrationTest extends IntegrationTest {
             jdbc.update("DELETE FROM place_alias");
             jdbc.update("DELETE FROM place_node");
             jdbc.update("DELETE FROM place");
-            jdbc.update("DELETE FROM node_alias WHERE alias='시험건물별칭'");
-            jdbc.update("DELETE FROM node WHERE id IN (?,?)", REPRESENTATIVE, EXTRA_DOOR);
+            jdbc.update("DELETE FROM node_alias WHERE alias IN ('시험건물별칭','보류건물별칭')");
+            jdbc.update("DELETE FROM node_alias WHERE node_id IN (?,?)", UNREVIEWED_ROOM, UNREVIEWED_OTHER);
+            jdbc.update("DELETE FROM node WHERE id IN (?,?,?,?)",
+                    REPRESENTATIVE, EXTRA_DOOR, UNREVIEWED_ROOM, UNREVIEWED_OTHER);
         });
         failures.clearAll();
     }
@@ -113,6 +120,95 @@ class PlaceSearchIntegrationTest extends IntegrationTest {
         assertThat(first).hasSize(2).extracting(NodeSuggestionResponse::placeId).doesNotHaveDuplicates();
         assertThat(search.autocomplete("공통장소", 2)).isEqualTo(first);
         assertThat(search.autocomplete("공통장소", 1)).containsExactly(first.getFirst());
+    }
+
+    @Test
+    void unreviewedRoomsAndEntrancesKeepTheirPhysicalSearchIdentity() {
+        unreviewed(UNREVIEWED_ROOM, "검수보류강의실", "921", "POI");
+        unreviewed(UNREVIEWED_OTHER, "검수보류출입문", null, "ENTRANCE");
+        for (var sample : Map.of("검수보류강의실", UNREVIEWED_ROOM,
+                "검수보류출입문", UNREVIEWED_OTHER).entrySet()) {
+            assertThat(search.autocomplete(sample.getKey(), 10)).singleElement().satisfies(hit -> {
+                assertThat(hit.nodeId()).isEqualTo(sample.getValue());
+                assertThat(hit.placeId()).isNull();
+                assertThat(hit.placeKind()).isNull();
+                assertThat(hit.entranceCount()).isNull();
+            });
+        }
+    }
+
+    @Test
+    void mergedLimitIncludesUnreviewedNodesWithoutReintroducingMappedDoors() {
+        // These two doors intentionally remain unreviewed. A legacy top-N query
+        // without a DB eligibility filter would also return the three mapped doors.
+        unreviewed(UNREVIEWED_ROOM, "공학관 501호", "501", "POI");
+        unreviewed(UNREVIEWED_OTHER, "공학관 501호", "501", "POI");
+        List<NodeSuggestionResponse> full = search.autocomplete("T501", 3);
+        assertThat(full).hasSize(3).extracting(NodeSuggestionResponse::nodeId)
+                .containsExactlyInAnyOrder(REPRESENTATIVE, UNREVIEWED_ROOM, UNREVIEWED_OTHER);
+        assertThat(full).filteredOn(hit -> hit.placeId() != null).singleElement()
+                .satisfies(hit -> assertThat(hit.placeId()).isEqualTo(ROOM));
+        assertThat(search.autocomplete("T501", 3)).isEqualTo(full);
+        assertThat(search.autocomplete("T501", 2)).containsExactlyElementsOf(full.subList(0, 2));
+        assertThat(search.autocomplete("T501", 1)).containsExactly(full.getFirst());
+    }
+
+    @Test
+    void currentDatabaseVisibilityAndMembershipOverrideStaleSearchDocuments() {
+        unreviewed(UNREVIEWED_ROOM, "보류상태검색검증", "921", "POI");
+        assertThat(search.autocomplete("보류상태검색검증", 10)).hasSize(1);
+        // Deliberately omit indexing events to exercise DB filtering of stale docs.
+        jdbc.update("UPDATE node SET searchable=false WHERE id=?", UNREVIEWED_ROOM);
+        assertThat(search.autocomplete("보류상태검색검증", 10)).isEmpty();
+        transaction.executeWithoutResult(status -> {
+            jdbc.update("UPDATE node SET searchable=true WHERE id=?", UNREVIEWED_ROOM);
+            place(REVIEWED_LATER, "ROOM", "보류상태검색검증", BUILDING, "4", 4, "921", UNREVIEWED_ROOM);
+            member(REVIEWED_LATER, UNREVIEWED_ROOM, "ROOM_DOOR", true);
+        });
+        assertThat(search.autocomplete("보류상태검색검증", 10)).isEmpty();
+        sync.rebuild();
+        assertThat(search.autocomplete("보류상태검색검증", 10)).singleElement()
+                .satisfies(hit -> assertThat(hit.placeId()).isEqualTo(REVIEWED_LATER));
+        jdbc.update("UPDATE place SET status='ARCHIVED' WHERE id=?", REVIEWED_LATER);
+        assertThat(search.autocomplete("보류상태검색검증", 10)).isEmpty();
+    }
+
+    @Test
+    void unreviewedNodeRenameAndDeleteEventsKeepLegacyIndexCurrent() {
+        unreviewed(UNREVIEWED_ROOM, "FallbackBeforeAlpha", "921", "POI");
+        transaction.executeWithoutResult(status -> {
+            jdbc.update("UPDATE node SET name='FallbackAfterBeta',display_name='FallbackAfterBeta' WHERE id=?",
+                    UNREVIEWED_ROOM);
+            events.publishEvent(new NodePersistedEvent(UNREVIEWED_ROOM));
+        });
+        assertThat(search.autocomplete("FallbackBeforeAlpha", 10)).isEmpty();
+        assertThat(search.autocomplete("FallbackAfterBeta", 10)).singleElement()
+                .satisfies(hit -> assertThat(hit.nodeId()).isEqualTo(UNREVIEWED_ROOM));
+        transaction.executeWithoutResult(status -> {
+            jdbc.update("DELETE FROM node WHERE id=?", UNREVIEWED_ROOM);
+            events.publishEvent(new NodeDeletedEvent(UNREVIEWED_ROOM));
+        });
+        assertThat(search.autocomplete("FallbackAfterBeta", 10)).isEmpty();
+        assertThat(operations.get(String.valueOf(UNREVIEWED_ROOM), NodeDocument.class)).isNull();
+    }
+
+    @Test
+    void parentAliasChangesRefreshUnreviewedRoomTokensWhilePlaceSearchIsEnabled() {
+        unreviewed(UNREVIEWED_ROOM, "보류강의실", "921", "POI");
+        transaction.executeWithoutResult(status -> {
+            jdbc.update("INSERT INTO node_alias(node_id,alias) VALUES (1,'보류건물별칭')");
+            events.publishEvent(new NodePersistedEvent(1));
+        });
+        assertThat(search.autocomplete("보류건물별칭921", 10)).singleElement()
+                .satisfies(hit -> {
+                    assertThat(hit.nodeId()).isEqualTo(UNREVIEWED_ROOM);
+                    assertThat(hit.placeId()).isNull();
+                });
+        transaction.executeWithoutResult(status -> {
+            jdbc.update("DELETE FROM node_alias WHERE node_id=1 AND alias='보류건물별칭'");
+            events.publishEvent(new NodePersistedEvent(1));
+        });
+        assertThat(search.autocomplete("보류건물별칭921", 10)).isEmpty();
     }
 
     @Test
@@ -222,7 +318,14 @@ class PlaceSearchIntegrationTest extends IntegrationTest {
         reset(operations);
         sync.retry();
         assertThat(failures.pending()).isEmpty();
-        assertThat(search.autocomplete("T501", 10)).isEmpty();
+        assertThat(operations.get(ROOM.toString(), PlaceDocument.class)).isNull();
+        // Removing an identity must not erase its still-existing physical nodes
+        // from search. Legacy documents were maintained throughout place mode.
+        assertThat(search.autocomplete("T501", 10))
+                .extracting(NodeSuggestionResponse::nodeId)
+                .containsExactlyInAnyOrder(101L, REPRESENTATIVE, EXTRA_DOOR);
+        assertThat(search.autocomplete("T501", 10))
+                .allSatisfy(hit -> assertThat(hit.placeId()).isNull());
     }
 
     @Test
@@ -245,5 +348,15 @@ class PlaceSearchIntegrationTest extends IntegrationTest {
 
     private void member(UUID place, long node, String role, boolean primary) {
         jdbc.update("INSERT INTO place_node(place_id,node_id,role,is_primary) VALUES (?,?,?,?)", place, node, role, primary);
+    }
+
+    private void unreviewed(long id, String name, String room, String type) {
+        transaction.executeWithoutResult(status -> {
+            jdbc.update("""
+                    INSERT INTO node(id,name,display_name,lat,lng,floor,floor_order,parent_node_id,node_type,searchable,room_number,properties)
+                    VALUES (?,?,?,37.551,126.925,'4',4,1,?,true,?,'{}')
+                    """, id, name, name, type, room);
+            events.publishEvent(new NodePersistedEvent(id));
+        });
     }
 }

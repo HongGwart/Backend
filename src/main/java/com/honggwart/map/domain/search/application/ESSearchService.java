@@ -1,11 +1,15 @@
 package com.honggwart.map.domain.search.application;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import co.elastic.clients.elasticsearch._types.FieldValue;
+import co.elastic.clients.elasticsearch._types.SortOrder;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.elasticsearch.client.elc.NativeQuery;
@@ -68,8 +72,79 @@ public class ESSearchService implements SearchService {
         }
         int size = Math.clamp(limit, 1, MAX_LIMIT);
 
-        var queryBuilder = NativeQuery.builder()
+        if (placesEnabled) {
+            return autocompletePlacesAndUnmappedNodes(text, size);
+        }
+        SearchHits<NodeDocument> hits = elasticsearchOperations.search(
+                searchQuery(text, size, "node_id", null), NodeDocument.class);
+
+        // 노드당 도큐먼트가 하나라 중복은 구조적으로 생기지 않지만, 색인이 깨져 같은 노드가
+        // 두 도큐먼트로 남는 경우에도 응답이 한 줄로 유지되도록 한 번 더 접는다(§5-4).
+        LinkedHashSet<Long> seen = new LinkedHashSet<>();
+        List<NodeSuggestionResponse> suggestions = new ArrayList<>();
+        for (SearchHit<NodeDocument> hit : hits) {
+            NodeDocument document = hit.getContent();
+            if (document.getNodeId() == null || !seen.add(document.getNodeId())) {
+                continue;
+            }
+            suggestions.add(nodeSuggestion(document));
+        }
+        return List.copyOf(suggestions);
+    }
+
+    private List<NodeSuggestionResponse> autocompletePlacesAndUnmappedNodes(String text, int size) {
+        PlaceCatalog.SearchEligibility eligible = places.searchEligibility();
+        // Apply eligibility inside Elasticsearch, before each top-N query. Filtering
+        // after fetching would let mapped doors crowd out unreviewed search results.
+        LinkedHashMap<Object, ScoredSuggestion> candidates = new LinkedHashMap<>();
+        if (!eligible.placeIds().isEmpty()) {
+            NativeQuery query = searchQuery(text, size, "place_id",
+                    eligible.placeIds().stream().map(id -> FieldValue.of(id.toString())).toList());
+            for (SearchHit<PlaceDocument> hit : elasticsearchOperations.search(query, PlaceDocument.class)) {
+                PlaceDocument document = hit.getContent();
+                UUID id = UUID.fromString(document.getPlaceId());
+                candidates.putIfAbsent(id, new ScoredSuggestion(hit.getScore(),
+                        new NodeSuggestionResponse(document.getNodeId(), document.getDisplayName(),
+                                document.getNodeType(), document.getCategory(), id,
+                                document.getPlaceKind(), document.getEntranceCount())));
+            }
+        }
+        if (!eligible.unmappedNodeIds().isEmpty()) {
+            NativeQuery query = searchQuery(text, size, "node_id",
+                    eligible.unmappedNodeIds().stream().map(id -> FieldValue.of(id.longValue())).toList());
+            for (SearchHit<NodeDocument> hit : elasticsearchOperations.search(query, NodeDocument.class)) {
+                NodeDocument document = hit.getContent();
+                candidates.putIfAbsent(document.getNodeId(),
+                        new ScoredSuggestion(hit.getScore(), nodeSuggestion(document)));
+            }
+        }
+        // Each source contributes at most N candidates; the final N is ranked
+        // across both. Equal scores prefer a place, then stable UUID/node ID.
+        return candidates.values().stream()
+                .sorted(Comparator.comparingDouble(ScoredSuggestion::score).reversed()
+                        .thenComparing(candidate -> candidate.suggestion().placeId() == null)
+                        .thenComparing(candidate -> candidate.suggestion().placeId() == null
+                                ? "" : candidate.suggestion().placeId().toString())
+                        .thenComparingLong(candidate -> candidate.suggestion().nodeId()))
+                .limit(size)
+                .map(ScoredSuggestion::suggestion)
+                .toList();
+    }
+
+    private record ScoredSuggestion(float score, NodeSuggestionResponse suggestion) {}
+
+    private static NodeSuggestionResponse nodeSuggestion(NodeDocument document) {
+        return new NodeSuggestionResponse(document.getNodeId(), document.getDisplayName(),
+                document.getNodeType(), document.getCategory());
+    }
+
+    private NativeQuery searchQuery(String text, int size, String identityField, List<FieldValue> eligibleIds) {
+        return NativeQuery.builder()
                 .withQuery(builder -> builder.bool(bool -> bool
+                        .filter(filter -> eligibleIds == null
+                                ? filter.matchAll(all -> all)
+                                : filter.terms(terms -> terms.field(identityField)
+                                        .terms(values -> values.value(eligibleIds))))
                         // ngram_tokens는 색인 시점에 edge_ngram이 걸려 있어 평범한 match가 곧 prefix 매칭이다.
                         // 질의에까지 ngram을 적용하면 매칭이 어긋난다(§2 "edge_ngram은 색인 전용").
                         //
@@ -86,38 +161,10 @@ public class ESSearchService implements SearchService {
                                 .query(text)
                                 .boost(EXACT_TOKEN_BOOST)))
                         .minimumShouldMatch("1")))
-                .withPageable(PageRequest.of(0, size));
-        if (placesEnabled) {
-            queryBuilder.withSort(sort -> sort.score(score -> score.order(co.elastic.clients.elasticsearch._types.SortOrder.Desc)))
-                    .withSort(sort -> sort.field(field -> field.field("place_id")
-                            .order(co.elastic.clients.elasticsearch._types.SortOrder.Asc)));
-            return elasticsearchOperations.search(queryBuilder.build(), PlaceDocument.class).stream()
-                    .map(hit -> hit.getContent())
-                    .map(document -> new NodeSuggestionResponse(document.getNodeId(), document.getDisplayName(),
-                            document.getNodeType(), document.getCategory(), UUID.fromString(document.getPlaceId()),
-                            document.getPlaceKind(), document.getEntranceCount()))
-                    .toList();
-        }
-        NativeQuery nativeQuery = queryBuilder.build();
-
-        SearchHits<NodeDocument> hits = elasticsearchOperations.search(nativeQuery, NodeDocument.class);
-
-        // 노드당 도큐먼트가 하나라 중복은 구조적으로 생기지 않지만, 색인이 깨져 같은 노드가
-        // 두 도큐먼트로 남는 경우에도 응답이 한 줄로 유지되도록 한 번 더 접는다(§5-4).
-        LinkedHashSet<Long> seen = new LinkedHashSet<>();
-        List<NodeSuggestionResponse> suggestions = new ArrayList<>();
-        for (SearchHit<NodeDocument> hit : hits) {
-            NodeDocument document = hit.getContent();
-            if (document.getNodeId() == null || !seen.add(document.getNodeId())) {
-                continue;
-            }
-            suggestions.add(new NodeSuggestionResponse(
-                    document.getNodeId(),
-                    document.getDisplayName(),
-                    document.getNodeType(),
-                    document.getCategory()));
-        }
-        return List.copyOf(suggestions);
+                .withPageable(PageRequest.of(0, size))
+                .withSort(sort -> sort.score(score -> score.order(SortOrder.Desc)))
+                .withSort(sort -> sort.field(field -> field.field(identityField).order(SortOrder.Asc)))
+                .build();
     }
 
     @Override

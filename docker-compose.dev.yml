@@ -17,6 +17,7 @@ services:
       SPRING_PROFILES_ACTIVE: dev
       SPRING_OUTPUT_ANSI_ENABLED: never
       ELASTICSEARCH_URIS: http://elasticsearch:9200
+      PLACE_MODEL_ENABLED: "true"
     depends_on:
       elasticsearch:
         condition: service_healthy
