@@ -560,3 +560,9 @@ curl -s "http://localhost:8080/api/route?fromNodeId=1&toNodeId=2&mode=SHORTEST" 
 - 엔티티: [DATA_MODEL.md](DATA_MODEL.md)
 - 인프라(애플리케이션 기동): [INFRASTRUCTURE.md](INFRASTRUCTURE.md)
 - 설계 배경: [../DRAFT.md](../DRAFT.md) §4.7, §5.6, §5.7
+
+## 장소 소개 API 추가 (2026-10-20)
+
+`GET /api/buildings/{buildingCode}`, `GET /api/nodes/{nodeId}/place-info`, `GET /api/place-infos?nodeIds=...`가 건물·일반 호실·시설의 소개를 제공한다. 기존 검색·노드 상세·길찾기의 `nodeId`를 유지하며, 일반 호실은 소속 건물 소개를 사용하고 시설은 자체 소개를 사용한다. 소개 공란과 소속 미확인을 구분하고 사진은 포함하지 않는다.
+
+응답·오류·일괄 조회 계약은 [PLACE_INFO_API.md](../docs/PLACE_INFO_API.md), 원본과 검증 후 적재 절차는 [PLACE_CONTENT_IMPORT.md](../docs/PLACE_CONTENT_IMPORT.md)를 따른다. 소개는 그래프 `properties`와 독립된 프로필로 관리한다.

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+bash "$repo_dir/gradlew" --project-dir "$repo_dir" --quiet --console=plain writePlaceContentImportClasspath
+import_java="$(cat "$repo_dir/build/place-content-import-java.txt")"
+import_classpath="$(cat "$repo_dir/build/place-content-import-classpath.txt")"
+exec "$import_java" -cp "$import_classpath" com.honggwart.map.domain.placeinfo.importer.PlaceContentImportCli "$@"

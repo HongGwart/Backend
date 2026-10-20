@@ -37,6 +37,8 @@ import jakarta.validation.Valid;
 @SecurityRequirement(name = "adminApiKey")
 @ApiResponse(responseCode = "401", description = "관리자 API 키 누락 또는 불일치",
         content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+@ApiResponse(responseCode = "409", description = "노드의 시설 중복, 건물 분류 충돌 또는 소개가 등록된 시설의 노드 재지정",
+        content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
 @RestController
 @RequestMapping("/api/admin/facilities")
 public class AdminFacilityController {
