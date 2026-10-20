@@ -12,6 +12,7 @@ import com.honggwart.map.domain.place.application.PlaceCatalog;
 import com.honggwart.map.domain.place.application.PlaceCommands;
 import com.honggwart.map.domain.place.application.PlaceCommands.*;
 import com.honggwart.map.domain.place.domain.PlaceView;
+import com.honggwart.map.domain.place.domain.PlaceFloor;
 import com.honggwart.map.global.exception.CustomException;
 import com.honggwart.map.global.exception.ErrorCode;
 import com.honggwart.map.helper.IntegrationTest;
@@ -154,6 +155,47 @@ class PlaceWorkspaceLifecycleTest extends IntegrationTest {
     }
 
     @Test
+    void copyingOneFloorOfAMultifloorRoomCopiesOnlyThatFloorsDoors() {
+        Fixture f=fixture();
+        Snapshot basement=addBasementDoor(f);
+        Summary copied=workspace.copy(basement.layerId(),new CopyRequest("복층-복사-"+UUID.randomUUID(),
+                f.layer().buildingCode(),f.layer().buildingName(),"6",6,basement.revision(),3));
+        List<Long> copiedIds=nodes.findAllByLayerIdOrderById(copied.id()).stream().map(node->node.getId()).toList();
+
+        assertThat(copiedIds).hasSize(1);
+        PlaceView copy=catalog.forNode(copiedIds.getFirst()).orElseThrow();
+        assertThat(copy.id()).isNotEqualTo(f.room());
+        assertThat(copy.members()).hasSize(1);
+        assertThat(copy.floor()).isEqualTo("6");
+        assertThat(copy.accessFloors()).containsExactly(new PlaceFloor("6",6));
+        assertThat(catalog.find(f.room()).orElseThrow().members()).hasSize(3);
+        assertThat(catalog.find(f.room()).orElseThrow().accessFloors())
+                .containsExactly(new PlaceFloor("B1",-1),new PlaceFloor("5",5));
+    }
+
+    @Test
+    void deletingPrimaryFloorCanExplicitlyKeepTheRoomOnAnotherFloor() {
+        Fixture f=fixture();
+        Snapshot basement=addBasementDoor(f);
+        long remaining=nodeId(features(basement).getFirst());
+        PlaceView old=catalog.find(f.room()).orElseThrow();
+        PlaceChange keepBasement=new PlaceChange(old.id(),old.version(),old.kind(),old.displayName(),
+                old.buildingPlaceId(),"B1",-1,old.roomNumber(),old.searchable(),old.status(),
+                List.of(new MemberInput(remaining,null,"ROOM_DOOR",true)),old.aliases(),null);
+        workspace.delete(f.layer().id(),new DeleteRequest(f.layer().name(),f.snapshot().revision(),3,
+                new ChangeSet(List.of(keepBasement)),Map.of(basement.layerId(),basement.revision())));
+        em.flush();em.clear();
+
+        PlaceView kept=catalog.find(f.room()).orElseThrow();
+        assertThat(kept.legacyNodeId()).isEqualTo(remaining);
+        assertThat(kept.floor()).isEqualTo("B1");
+        assertThat(kept.accessFloors()).containsExactly(new PlaceFloor("B1",-1));
+        assertThat(nodes.findById(f.first())).isEmpty();
+        assertThat(nodes.findById(f.second())).isEmpty();
+        assertThat(workspace.snapshot(basement.layerId(),3).revision()).isEqualTo(basement.revision()+1);
+    }
+
+    @Test
     void sharedTransferRejectsClearingRegisteredRoomLocation() {
         Fixture f = fixture();
         Summary shared = workspace.create(new CreateRequest("공용-" + UUID.randomUUID(), null, null, null, null,
@@ -190,6 +232,18 @@ class PlaceWorkspaceLifecycleTest extends IntegrationTest {
                         List.of(new MemberInput(ids.get(0), null, "ROOM_DOOR", true),
                                 new MemberInput(ids.get(1), null, "ROOM_DOOR", false)), List.of(), null))), Map.of());
         return new Fixture(layer, snapshot, building, room, ids.get(0), ids.get(1));
+    }
+
+    private Snapshot addBasementDoor(Fixture f) {
+        Summary layer=workspace.create(new CreateRequest("복층-지하-"+UUID.randomUUID(),
+                f.layer().buildingCode(),f.layer().buildingName(),"B1",-1));
+        Snapshot snapshot=workspace.saveSnapshot(layer.id(),new SnapshotRequest(layer.revision(),
+                collection(feature(UUID.randomUUID(),"501 지하 문","501",126.926)),List.of(),2,null,Map.of()));
+        PlaceView old=catalog.find(f.room()).orElseThrow();
+        List<MemberInput> members=new ArrayList<>(members(old));
+        members.add(new MemberInput(nodeId(features(snapshot).getFirst()),null,"ROOM_DOOR",false));
+        commands.apply(new ChangeSet(List.of(change(old,"ACTIVE",members))),Map.of());
+        return snapshot;
     }
 
     private static PlaceChange change(PlaceView old, String status, List<MemberInput> members) {

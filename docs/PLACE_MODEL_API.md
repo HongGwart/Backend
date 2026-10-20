@@ -35,9 +35,11 @@
 
 ### `GET /api/places/{placeId}`
 
-장소의 `placeId`, `kind`, `displayName`, `buildingPlaceId`, `floor`, `floorOrder`, `roomNumber`, `status`, `searchable`, `legacyNodeId`, `version`, `aliases`, `entrances`, `placeInfo`, `facility`를 반환한다.
+장소의 `placeId`, `kind`, `displayName`, `buildingPlaceId`, `floor`, `floorOrder`, `roomNumber`, `status`, `searchable`, `legacyNodeId`, `version`, `aliases`, `entrances`, `accessFloors`, `placeInfo`, `facility`를 반환한다.
 
 - `status`: `ACTIVE` 또는 `ARCHIVED`.
+- ROOM의 `floor/floorOrder`: 대표 출입구의 층. V10부터 같은 호실의 다른 문은 다른 층에 있을 수 있다.
+- `accessFloors`: 실제 접근점의 `{floor, floorOrder}`를 중복 제거하고 `floorOrder`, `floor` 순으로 정렬한 목록. 건물 앵커는 제외하며 문이 없으면 `[]`다. 도면 층과 대조할 때 대표 층 대신 이 목록 또는 `entrances`의 실제 층을 사용한다. [복층 호실 모델과 전환](MULTIFLOOR_ROOMS.md)을 따른다.
 - `entrances`: 실제 접근점만 포함. 각 항목은 `nodeId`, `role`, `primary`, `name`, `lat`, `lng`, `floor`, `floorOrder`, `nodeType`, `layerId`를 갖는다.
 - `role`: `BUILDING_ENTRANCE`, `ROOM_DOOR`, `FACILITY_ACCESS`, `POI_ACCESS`. 건물의 `BUILDING_ANCHOR`는 이 목록에서 제외한다.
 - `legacyNodeId`: 기존 API용 대표 ID. 건물은 기존 상징 노드다. 마지막 문을 삭제하고 보관한 장소는 null일 수 있다.
@@ -58,6 +60,8 @@
 `GET /api/nodes/{nodeId}`는 요청한 `nodeId`와 물리 `nodeType`을 유지한다. 활성화하면 `placeId`를 추가하고 `entrances`에 해당 장소의 모든 문을 반환한다. 문 항목에 역할·좌표·층을 추가하며 기존 필드 `isPrimary`를 유지한다. 새 장소 API의 `primary`와 필드명이 다름에 유의한다.
 
 `GET /api/buildings/{buildingCode}`, `GET /api/nodes/{nodeId}/place-info`, `GET /api/place-infos?nodeIds=...`는 기존 계약을 유지하고 응답에 `placeId`를 추가한다. 서로 다른 문을 입력한 노드 배치는 같은 장소여도 입력 노드별 응답을 유지한다. 시설 자체 소개가 없으면 건물 소개로 대체하지 않는다. 새 시설에 기존 `facility` 행이 없으면 호환용 `facilityId`는 null일 수 있다.
+
+ROOM의 노드 상세·소개 및 노드별 소개 배치에 있는 `floor/floorOrder`는 요청한 물리 문의 실제 층이다. 장소 상세의 중첩 `placeInfo`는 대표 문을 기준으로 한다.
 
 ## 길찾기
 
@@ -130,6 +134,7 @@
 `facility`는 FACILITY에만 지정할 수 있다. 필드는 `category`, `onCampus`, `introduction`, `operatingHoursText`, `sourceRecordKey`, `sourceUrl`, `sourceVersion`이다. null이면 기존 콘텐츠를 보존하고, 객체를 보내면 각 콘텐츠 필드를 교체하므로 출처도 함께 보낸다. 기존 시설 원문의 충돌은 자동 선택하지 않는다.
 
 - 활성 장소에는 대표가 필요하다. ROOM/FACILITY/POI는 `primary=true` 문이 호환 대표가 된다. BUILDING의 호환 대표는 `BUILDING_ANCHOR`이며 실제 입구를 primary로 별도 지정할 수 있다.
+- ROOM의 문은 같은 건물·호실 번호여야 한다. V10부터 문마다 층이 달라도 명시적으로 같은 장소에 연결할 수 있으며, 요청의 `floor/floorOrder`는 대표 문과 일치해야 한다. 대표 문 변경 시 대표 층도 함께 갱신한다. `accessFloors`는 조회용 파생값이며 변경 요청으로 저장하지 않는다.
 - 기존 건물 앵커 교체는 거부한다. 새 건물 노드 연결은 별도 검수 과제다.
 - 대표 문 삭제는 같은 트랜잭션에서 대표를 재선택해야 한다.
 - 마지막 문 삭제는 `ARCHIVED`, 빈 `members`로 명시적으로 보관한 뒤 수행한다. 콘텐츠와 과거 대표 이력은 남긴다.

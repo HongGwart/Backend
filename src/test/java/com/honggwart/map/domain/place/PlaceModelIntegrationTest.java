@@ -49,8 +49,24 @@ class PlaceModelIntegrationTest extends IntegrationTest {
         Fixture f=fixture();UUID room=UUID.randomUUID();apply(roomChange(room,null,f.building,f.a,f.b));
         assertThatThrownBy(()->apply(roomChange(UUID.randomUUID(),null,f.building,f.a))).isInstanceOf(CustomException.class).hasMessageContaining("다른 장소");
     }
-    @Test void rejectsWrongFloorEvenWhenRoomNumberMatches(){
-        Fixture f=fixture();jdbc.update("update node set floor='6',floor_order=6 where id=?",f.b);
+    @Test void groupsDifferentFloorDoorsAndDerivesSortedDistinctAccessFloors(){
+        Fixture f=fixture();jdbc.update("update node set floor='B1',floor_order=-1 where id=?",f.b);
+        long third=node("T501 세 번째 문","POI",f.anchor,"5",5,"501");
+        UUID room=UUID.randomUUID();apply(roomChange(room,null,f.building,f.a,f.b,third));
+        var detail=query.get(room);
+        assertThat(detail.floor()).isEqualTo("5");
+        assertThat(detail.legacyNodeId()).isEqualTo(f.a);
+        assertThat(detail.accessFloors()).containsExactly(new PlaceFloor("B1",-1),new PlaceFloor("5",5));
+        assertThat(detail.entrances()).extracting(PlaceMember::floor).containsExactly("5","B1","5");
+        assertThat(query.batch(List.of(room)).items().getFirst().accessFloors()).isEqualTo(detail.accessFloors());
+        assertThat(info.place(f.b).floor()).isEqualTo("B1");
+        assertThat(query.get(f.building).accessFloors()).isEmpty();
+
+        commands.beforeDelete(List.of(f.b));jdbc.update("delete from node where id=?",f.b);
+        assertThat(query.get(room).accessFloors()).containsExactly(new PlaceFloor("5",5));
+    }
+    @Test void representativeFloorMustStillMatchThePrimaryDoor(){
+        Fixture f=fixture();jdbc.update("update node set floor='6',floor_order=6 where id=?",f.a);
         assertThatThrownBy(()->apply(roomChange(UUID.randomUUID(),null,f.building,f.a,f.b))).isInstanceOf(CustomException.class);
     }
     @Test void rejectsRepresentativeDeletionAndAllowsExplicitArchiveWithoutLosingFacilityContent(){
@@ -73,6 +89,7 @@ class PlaceModelIntegrationTest extends IntegrationTest {
         apply(facilityChange(id,0L,f.building,List.of(),"ARCHIVED",null));
         commands.beforeDelete(List.of(f.a));jdbc.update("delete from node where id=?",f.a);
         assertThat(catalog.find(id).orElseThrow().legacyNodeId()).isNull();
+        assertThat(query.get(id).accessFloors()).isEmpty();
         assertThat(catalog.facility(id).orElseThrow().introduction()).isEqualTo("자체 소개");
         assertThat(jdbc.queryForObject("select previous_legacy_node_id from place_change_audit where place_id=? and operation='ARCHIVED'",Long.class,id)).isEqualTo(f.a);
     }

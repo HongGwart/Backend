@@ -44,6 +44,7 @@ public class PlaceMappingService {
                          String beforeFingerprint, String afterFingerprint, Diagnostics diagnostics) {}
     public record Diagnostics(int schemaVersion, String baselineFingerprint, Map<String, Long> counts,
                               Map<Long, Long> layerRevisions, List<Map<String, Object>> roomCandidates,
+                              List<Map<String, Object>> crossFloorRoomCandidates,
                               List<Map<String, Object>> unmappedSearchNodes,
                               List<Map<String, Object>> invalidMemberships,
                               List<Map<String, Object>> pendingReview,
@@ -160,6 +161,24 @@ public class PlaceMappingService {
                  group by n.parent_node_id,n.floor,btrim(n.room_number)
                  order by n.parent_node_id nulls first,n.floor,btrim(n.room_number)
                 """);
+        // Informational candidates only: identical numbers on different floors do not prove
+        // a shared room. Keep per-floor pendingReview/activation semantics unchanged.
+        List<Map<String, Object>> crossFloorCandidates = jdbc.queryForList("""
+                select n.parent_node_id as building_node_id,btrim(n.room_number) as room_number,
+                       array_agg(n.id order by n.id) as node_ids,
+                       array_agg(distinct n.floor order by n.floor) as floors,
+                       array_agg(distinct n.floor_order order by n.floor_order) as floor_orders,
+                       array_agg(distinct n.layer_id order by n.layer_id) as layer_ids,
+                       array_agg(distinct pn.place_id order by pn.place_id) as place_ids,
+                       (count(pn.place_id)=count(*) and count(distinct pn.place_id)=1
+                         and bool_and(coalesce(p.kind,'')='ROOM')) as mapped_as_one_room
+                  from node n left join place_node pn on pn.node_id=n.id left join place p on p.id=pn.place_id
+                 where n.node_type='POI' and n.parent_node_id is not null
+                   and nullif(btrim(n.room_number),'') is not null
+                 group by n.parent_node_id,btrim(n.room_number)
+                having count(distinct (n.floor,n.floor_order))>1
+                 order by n.parent_node_id,btrim(n.room_number)
+                """);
         List<Map<String, Object>> unmapped = jdbc.queryForList("""
                 select n.id as node_id,n.name,n.node_type,n.parent_node_id,n.floor,n.floor_order,n.room_number,n.layer_id
                   from node n left join place_node pn on pn.node_id=n.id
@@ -184,15 +203,20 @@ public class PlaceMappingService {
                     or (p.kind in ('FACILITY','POI') and p.floor is not null
                         and (n.floor is distinct from p.floor or n.floor_order is distinct from p.floor_order))
                     or (p.kind='ROOM' and (b.kind is distinct from 'BUILDING'
-                        or n.parent_node_id is distinct from b.legacy_node_id or n.floor is distinct from p.floor
-                        or n.floor_order is distinct from p.floor_order or btrim(n.room_number) is distinct from p.room_number))
+                        or n.parent_node_id is distinct from b.legacy_node_id
+                        or btrim(n.room_number) is distinct from p.room_number
+                        or (pn.node_id=p.legacy_node_id
+                            and (n.floor is distinct from p.floor or n.floor_order is distinct from p.floor_order))
+                        or exists (select 1 from place_node other join node door on door.id=other.node_id
+                            where other.place_id=p.id and door.floor=n.floor and door.floor_order<>n.floor_order)))
                  order by p.id,pn.node_id
                 """);
         // JDBC Array objects cannot be sent directly as portable JSON.
         candidates = candidates.stream().map(PlaceMappingService::jsonValues).toList();
+        crossFloorCandidates = crossFloorCandidates.stream().map(PlaceMappingService::jsonValues).toList();
         List<Map<String, Object>> pending = candidates.stream().filter(row -> Boolean.TRUE.equals(row.get("needs_review"))).toList();
         return new Diagnostics(1, fingerprint(), Map.copyOf(counts), Map.copyOf(revisions), candidates,
-                unmapped, invalid, pending, unmapped.isEmpty() && invalid.isEmpty() && pending.isEmpty());
+                crossFloorCandidates, unmapped, invalid, pending, unmapped.isEmpty() && invalid.isEmpty() && pending.isEmpty());
     }
 
     private static Map<String, Object> jsonValues(Map<String, Object> row) {
