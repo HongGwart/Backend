@@ -191,6 +191,9 @@ class ApiContractTest extends IntegrationTest {
                     .andExpect(jsonPath("$.routes[0].summary.distanceMeters").value(177.0))
                     .andExpect(jsonPath("$.routes[0].summary.durationSeconds").exists())
                     .andExpect(jsonPath("$.routes[0].summary.floorChanges").value(0))
+                    // 실내 54m + 29m = 83m / 177m = 46.9% → 반올림 47
+                    .andExpect(jsonPath("$.routes[0].summary.indoorPercent").value(47))
+                    .andExpect(jsonPath("$.routes[0].summary.elevatorCongested").isBoolean())
                     .andExpect(jsonPath("$.routes[0].summary.bound.minLat").exists())
                     .andExpect(jsonPath("$.routes[0].summary.bound.maxLng").exists())
                     .andExpect(jsonPath("$.routes[0].summary.features.stairs").value(0))
@@ -262,6 +265,8 @@ class ApiContractTest extends IntegrationTest {
                     .andExpect(jsonPath("$.routes[0].steps[1].distanceMeters").value(8.0))
                     .andExpect(jsonPath("$.routes[0].steps[1].polylineRange[0]").value(0))
                     .andExpect(jsonPath("$.routes[0].steps[1].polylineRange[1]").value(2))
+                    .andExpect(jsonPath("$.routes[0].summary.elevatorCongested").value(false))
+                    .andExpect(jsonPath("$.routes[0].steps[1].meta.congested").doesNotExist())
                     .andExpect(jsonPath("$.routes[0].steps[?(@.type == 'DEPART')].meta").isEmpty());
         }
 
@@ -276,6 +281,7 @@ class ApiContractTest extends IntegrationTest {
                     // 시드 경로는 DEPART → WALK → FLOOR_CHANGE(엘리베이터) → WALK → ARRIVE다.
                     .andExpect(jsonPath("$.routes[0].steps[2].type").value("FLOOR_CHANGE"))
                     .andExpect(jsonPath("$.routes[0].steps[2].bearing").value(nullValue()))
+                    .andExpect(jsonPath("$.routes[0].steps[2].meta.congested").isBoolean())
                     .andExpect(jsonPath("$.routes[0].steps[0].bearing").isNumber());
         }
 

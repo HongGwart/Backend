@@ -64,6 +64,19 @@ class OpenApiTest extends IntegrationTest {
     }
 
     @Test
+    void routeIndicatorSchemasDistinguishCandidateSummaryFromSamePlace() throws Exception {
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.schemas.SummaryDto.properties.indoorPercent.type").value("integer"))
+                .andExpect(jsonPath("$.components.schemas.SummaryDto.properties.indoorPercent.minimum").value(0))
+                .andExpect(jsonPath("$.components.schemas.SummaryDto.properties.indoorPercent.maximum").value(100))
+                .andExpect(jsonPath("$.components.schemas.SummaryDto.properties.elevatorCongested.type").value("boolean"))
+                .andExpect(jsonPath("$.components.schemas.FloorChangeMetaDto.properties.congested.type").value("boolean"))
+                .andExpect(jsonPath("$.components.schemas.SamePlaceSummary.properties.indoorPercent").doesNotExist())
+                .andExpect(jsonPath("$.components.schemas.SamePlaceSummary.properties.elevatorCongested").doesNotExist());
+    }
+
+    @Test
     void swaggerUiIsAvailableWithoutAnAdminKey() throws Exception {
         mvc.perform(get("/swagger-ui.html")).andExpect(status().is3xxRedirection());
         mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk())

@@ -8,6 +8,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.InputStream;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -47,7 +50,8 @@ class ElevatorRouteApiTest {
             when(repository.findById(node.id())).thenReturn(Optional.of(Node.builder()
                     .id(node.id()).nodeType(node.nodeType()).build()));
         }
-        mvc = MockMvcBuilders.standaloneSetup(new RouteController(new RouteService(registry, repository))).build();
+        Clock clock = Clock.fixed(Instant.parse("2026-10-05T00:55:00Z"), ZoneOffset.UTC);
+        mvc = MockMvcBuilders.standaloneSetup(new RouteController(new RouteService(registry, repository, clock))).build();
     }
 
     @ParameterizedTest
@@ -63,6 +67,8 @@ class ElevatorRouteApiTest {
             response.andExpect(jsonPath(route + ".summary.floorChanges").value(1))
                     .andExpect(jsonPath(route + ".summary.distanceMeters").value(closeTo(13.684375040114368 + walking, 1e-8)))
                     .andExpect(jsonPath(route + ".summary.durationSeconds").value(totalSeconds))
+                    .andExpect(jsonPath(route + ".summary.indoorPercent").value(100))
+                    .andExpect(jsonPath(route + ".summary.elevatorCongested").value(true))
                     .andExpect(jsonPath(route + ".steps.length()").value(5))
                     .andExpect(jsonPath(route + ".steps[0].type").value("DEPART"))
                     .andExpect(jsonPath(route + ".steps[0].distanceMeters").value(0.0))
@@ -78,6 +84,7 @@ class ElevatorRouteApiTest {
                     .andExpect(jsonPath(route + ".steps[2].meta.fromFloor").value("2"))
                     .andExpect(jsonPath(route + ".steps[2].meta.toFloor").value(floor))
                     .andExpect(jsonPath(route + ".steps[2].meta.transport").value("ELEVATOR"))
+                    .andExpect(jsonPath(route + ".steps[2].meta.congested").value(true))
                     .andExpect(jsonPath(route + ".steps[2].distanceMeters").value(0.0))
                     .andExpect(jsonPath(route + ".steps[2].durationSeconds").value(elevatorSeconds))
                     .andExpect(jsonPath(route + ".steps[2].polylineRange[0]").value(5))
@@ -112,6 +119,7 @@ class ElevatorRouteApiTest {
                 .andExpect(jsonPath("$.routes[0].steps[1].distanceMeters").value(closeTo(approach, 1e-8)))
                 .andExpect(jsonPath("$.routes[0].steps[2].meta.fromFloor").value(floor))
                 .andExpect(jsonPath("$.routes[0].steps[2].meta.toFloor").value("2"))
+                .andExpect(jsonPath("$.routes[0].steps[2].meta.congested").value(true))
                 .andExpect(jsonPath("$.routes[0].steps[2].instruction").value("엘리베이터로 2층까지 내려가세요"))
                 .andExpect(jsonPath("$.routes[0].steps[2].distanceMeters").value(0.0))
                 .andExpect(jsonPath("$.routes[0].steps[2].durationSeconds").value(elevatorSeconds))
@@ -132,10 +140,13 @@ class ElevatorRouteApiTest {
             String route = "$.routes[" + i + "]";
             response.andExpect(jsonPath(route + ".summary.distanceMeters").value(0.0))
                     .andExpect(jsonPath(route + ".summary.durationSeconds").value(seconds))
+                    .andExpect(jsonPath(route + ".summary.indoorPercent").value(0))
+                    .andExpect(jsonPath(route + ".summary.elevatorCongested").value(true))
                     .andExpect(jsonPath(route + ".summary.floorChanges").value(1))
                     .andExpect(jsonPath(route + ".steps.length()").value(3))
                     .andExpect(jsonPath(route + ".steps[0].type").value("DEPART"))
                     .andExpect(jsonPath(route + ".steps[1].type").value("FLOOR_CHANGE"))
+                    .andExpect(jsonPath(route + ".steps[1].meta.congested").value(true))
                     .andExpect(jsonPath(route + ".steps[1].distanceMeters").value(0.0))
                     .andExpect(jsonPath(route + ".steps[1].durationSeconds").value(seconds))
                     .andExpect(jsonPath(route + ".steps[1].polylineRange[0]").value(0))

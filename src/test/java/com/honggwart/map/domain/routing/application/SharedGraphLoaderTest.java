@@ -50,7 +50,7 @@ class SharedGraphLoaderTest {
         assertThat(graph.edge(10).sharedScope()).isTrue();
         assertThat(graph.neighbors(2).getFirst().sharedScope()).isTrue();
 
-        RouteResult route = new RouteService(registry, nodes)
+        RouteResult route = new RouteService(registry, nodes, java.time.Clock.systemDefaultZone())
                 .route(1, 2, Set.of(RoutingMode.SHORTEST)).getFirst();
         assertThat(route.polyline()).allSatisfy(point -> {
             assertThat(point.floor()).isNull();

@@ -88,6 +88,8 @@
 
 서로 다른 장소의 성공 응답은 `status: "ROUTES_FOUND"`, `summary: null`, 기존 구조의 `routes[]`다. 거리·시간은 각 모드 후보의 `summary`에 있다. 다른 층의 엘리베이터 이동은 보행 거리만 0일 수 있으며 `SAME_PLACE`가 아니다.
 
+#13의 후보별 `summary.indoorPercent`, `summary.elevatorCongested` 및 엘리베이터 `meta.congested` 추가는 [라우팅 지표 API](ROUTE_INDICATORS_API.md)를 따른다. 구현·검증 후 배포할 추가 계약이며, 기존 식별자·SAME_PLACE·최상위 summary 계약은 유지한다. 이 추가 기능에 DB 매핑·적재·재색인은 필요하지 않다.
+
 각 경로의 `from`과 `to`에서:
 
 - `nodeId`: 요청한 숫자 ID. 장소 UUID로 요청했다면 null.

@@ -26,11 +26,17 @@ public record RouteResult(
      *                        모드 배수는 거리·시간에 반영하지 않고 탐색에만 쓴다(API.md §2).
      * @param floorChanges    FLOOR_CHANGE step 수. 간선 수가 아니라 안내 횟수다 — 1층에서 5층까지
      *                        계단으로 올라가는 것은 사용자에게 "한 번의 층 이동"이기 때문이다.
+     * @param indoorPercent   전체 보행 거리 중 실내 간선({@code is_indoor}) 보행 거리 비율(%)을 반올림한 값.
+     *                        계단은 포함하고 엘리베이터는 제외한다. 보행 거리가 0이면 0이다.
+     * @param elevatorCongested 경로의 엘리베이터 중 하나라도 도착 예상 시각이 혼잡 시간대이면 true
+     *                        ({@link com.honggwart.map.domain.routing.domain.instruction.ElevatorCongestion}).
      */
     public record Summary(
             double distanceMeters,
             long durationSeconds,
             int floorChanges,
+            int indoorPercent,
+            boolean elevatorCongested,
             Bound bound,
             Features features
     ) {

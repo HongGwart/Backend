@@ -174,30 +174,33 @@ public enum RoutingMode { SHORTEST, INDOOR_PREFERRED, STAIR_AVOIDANCE }
 
 ### §6. RouteService — 진입점
 
-한 번의 요청으로 **모드별 경로 후보를 여러 개** 만들어 반환한다. 노드 조회와 출입 노드 집합 산출은 모드와 무관하므로 1회만 수행하고, 그 뒤 모드별로 탐색을 반복한다.
+한 번의 요청으로 **모드별 경로 후보를 여러 개** 만들어 반환한다. 장소 기능 활성화 시 하나의 그래프 스냅샷에서 숫자 노드 ID·장소 UUID의 동일성과 접근점을 해석한다. 동일 장소는 탐색 전에 `SamePlace`로 성공하며, 서로 다른 대상의 접근점 집합으로 모드별 탐색을 수행한다. 상세 계약은 [장소 모델 API](../docs/PLACE_MODEL_API.md)를 따른다. 비활성화 시 기존 숫자 노드 진입점과 자손 출입구 정책을 유지한다.
 
 ```
-List<RouteResult> route(long fromNodeId, long toNodeId, Set<RoutingMode> modes):
+RouteQueryResult route(EndpointReference from, EndpointReference to, Set<RoutingMode> modes):
 
   [모드 무관 — 1회만 수행]
-  1) Node 두 개 조회. 각각에 대해 §4 "출발/도착 노드 집합 산출" 규칙을 적용해
-     sources/targets 집합을 만든다. (SYMBOLIC이면 ENTRANCE 자손들, 아니면 자기 자신)
+  1) 끝점 존재·활성 상태와 장소 동일성을 검사한다. 같으면 SamePlace를 반환한다.
+     장소에는 명시적 접근점, 미매핑 노드에는 해당 물리 노드 하나를 후보로 사용한다.
+     요청 기준 시계를 한 번 읽어 Asia/Seoul 출발 시각을 모든 모드에 공유한다.
 
   [모드별 반복 — modes가 비어있으면 RoutingMode 전체(선언 순서대로)]
   2) Dijkstra(sources, targets, mode) → 노드 id 경로.
      경로가 없으면 이 모드는 결과에서 제외하고 다음 모드로 넘어간다.
   3) 경로의 각 노드를 GraphRegistry에서 좌표·층·indoor로 매핑 → polyline.
-  4) StepExtractor.extract(path) → steps.
-  5) usedSource, usedTarget로 실제 사용된 ENTRANCE 노드의 name 식별 → 응답에 포함.
-     검색 노드의 ENTRANCE 자손이 2개 이상이면 from/to.multiEntrance = true.
-     from/to의 name·lat·lng는 usedNodeId가 아니라 검색 노드(nodeId)에서 읽는다.
-     SYMBOLIC 노드는 통행 대상이 아니지만 GraphSnapshot의 metadata 맵에 있으므로 여기서 조회된다.
+  4) StepExtractor.extract(path) → steps. 실제 탑승마다 앞선 구간의 예상 시간을 누적해
+     혼잡을 판정하고, ELEVATOR FLOOR_CHANGE의 meta.congested를 채운다.
+  5) usedSource, usedTarget → 실제 접근 노드 usedNodeId.
+     from/to에는 요청 식별자, 해석한 placeId, 표시 정보, multiEntrance를 함께 담는다.
+     표시 좌표와 실제 선택된 접근점은 구분한다.
   6) summary: 총 보행 거리(엘리베이터를 제외한 raw weight 합, 계단 포함), 예상 이동 시간(TravelTimePolicy의 경로 전체 평지·계단·엘리베이터 시간 합, 반올림),
-     층 변경 횟수, bound(polyline 점들의 min/max lat·lng), features(경로 edge를 edge_type별로 카운트).
+     층 변경 횟수, 실내 보행 비율(indoorPercent), 하나라도 혼잡 탑승이 있는지(elevatorCongested),
+     bound(polyline 점들의 min/max lat·lng), features(경로 edge를 edge_type별로 카운트).
      RouteResult에는 이 후보를 만든 mode를 함께 담는다.
 
   [마무리]
-  7) 결과 목록을 RoutingMode 선언 순서대로 반환. 목록이 비어 있으면 경로 없음(호출부에서 404).
+  7) 결과 목록을 RoutingMode 선언 순서대로 RoutesFound에 담아 반환.
+     서로 다른 대상에서 모든 모드가 실패하면 ROUTE_NOT_FOUND(404)다.
 ```
 
 **설계 메모**
@@ -206,17 +209,31 @@ List<RouteResult> route(long fromNodeId, long toNodeId, Set<RoutingMode> modes):
 - **동일 경로가 나와도 병합하지 않는다.** 서로 다른 모드가 같은 노드열을 산출하는 경우는 흔하지만, 클라이언트가 후보마다 모드 라벨을 붙여야 하므로 각각 별도 원소로 남긴다.
 - `GraphRegistry`의 인메모리 인접 리스트는 **모드와 무관하게 공유**된다. 모드 차이는 §2 `WeightPolicy`의 배수를 적용하는 시점에만 발생하므로, 그래프 적재는 요청당 0회(기동 시 1회)다.
 - 요청당 Dijkstra는 **최대 3회** 실행된다. 비용은 후보 수에 선형으로 비례하므로, 향후 후보를 늘릴 경우 탐색 재사용(양방향/A*)을 검토한다.
-- 다중 입구를 가진 상징 노드에서는 모드마다 `usedSource`/`usedTarget`이 달라질 수 있다. 따라서 `from`/`to`의 `entranceLabel`·`nodeId`는 **후보별로 독립**이며 공유하지 않는다.
+- 다중 출입구 장소에서는 모드마다 `usedSource`/`usedTarget`이 달라질 수 있다. 요청한 `nodeId`·`placeId`는 유지하고 `usedNodeId`·`entranceName`은 후보별로 계산한다.
+
+### §6-1. 실내 비율과 엘리베이터 혼잡
+
+#13의 추가 계약이다. 구현·검증 후 배포할 대상이며, 이 문서 자체가 서비스 적용 완료를 보고하지는 않는다. 프론트엔드 인계 명세는 [ROUTE_INDICATORS_API.md](../docs/ROUTE_INDICATORS_API.md)를 따른다.
+
+- 실내 비율은 `round(실내 보행 거리 / 전체 보행 거리 × 100)`이다. 분모는 기존 `summary.distanceMeters`와 같고, 분자는 `indoor=true` 간선의 `walkingDistanceMeters()` 합이다. 엘리베이터는 제외하고 계단은 포함한다. 보행 거리 0이면 0을 반환한다.
+- 요청 시계를 한 번만 읽고 서울 시간대로 해석한다. 월~금 `[08:50,09:00)`부터 `[17:50,18:00)`까지 각 10분 구간만 혼잡이다. 토·일은 비혼잡이며 공휴일·방학 예외는 추가하지 않는다.
+- 혼잡은 선택 경로의 **실제 탑승 시작점**마다 판정한다. 출발부터 그 지점까지 `TravelTimePolicy`의 예상 이동 시간을 누적한다. 앞선 계단과 앞선 엘리베이터의 대기·문 개폐·이동을 모두 포함한다. 현재 탑승의 대기·이동은 도착 전 누적에 포함하지 않는다.
+- step별 `durationSeconds`는 이미 반올림됐으므로 그 합으로 도착 시각을 재계산하지 않는다. 경로 간선의 누적 시간으로 판정해 지점 안내가 분리되어도 경계 시각 결과를 유지한다. 모드별 탐색 배수는 누적 시간에 적용하지 않는다.
+- 연속 탑승 구분은 기존 `Traversal.sameTransportRun` 규칙을 따른다. 같은 건물에서 층별 소유 레이어만 바뀌는 중간층 통과는 추가 탑승이 아니다. 하차 후 보행·재탑승, 수단·방향·건물 등 기존 탑승 경계 변화는 새로 판정한다.
+- `summary.elevatorCongested`는 실제 탑승별 판정의 OR다. 층 표기 조건 때문에 FLOOR_CHANGE 안내가 생성되지 않는 실제 엘리베이터 구간도 요약 판정에는 포함한다. 안내가 있는 ELEVATOR FLOOR_CHANGE에는 `meta.congested` true/false를 채우고, STAIR에는 해당 키를 생략한다.
+- 혼잡은 안내만 추가한다. `Dijkstra`, `WeightPolicy`, 기존 거리·예상 시간·접근점 선택·후보 순서·step 분할은 변경하지 않는다. SAME_PLACE에는 경로 후보가 없고 최상위 0m·0초 요약을 유지한다.
 
 ### §7. 응답 DTO
 
-라우팅 응답의 JSON 계약·필드명은 [API.md](API.md) §2 라우팅 응답 계약에 정의된 것을 따른다. 본 영역은 그 DTO를 채우는 데 필요한 도메인 로직만 책임진다. §5의 step 부가 필드(`context`/`distanceMeters`/`durationSeconds`/`lat`/`lng`/`bearing`/`road`/`landmark`)와 §6의 summary 보강(`bound`/`features`), from/to의 `name`·`lat`·`lng`·`multiEntrance`가 모두 API.md §2 계약과 일치해야 한다.
+라우팅 응답의 JSON 계약·필드명은 [API.md](API.md) §2 라우팅 응답 계약에 정의된 것을 따른다. 본 영역은 그 DTO를 채우는 데 필요한 도메인 로직만 책임진다. §5의 step 부가 필드(`context`/`distanceMeters`/`durationSeconds`/`lat`/`lng`/`bearing`/`road`/`landmark`)와 §6의 summary 보강(`bound`/`features`/`indoorPercent`/`elevatorCongested`), from/to의 `name`·`lat`·`lng`·`multiEntrance`가 모두 API.md §2 계약과 일치해야 한다.
 
-§6이 반환하는 `List<RouteResult>`의 각 원소가 API.md §2 `routes[]`의 각 원소에 1:1로 대응한다. 각 `RouteResult`는 자신을 만든 `mode`를 보유하며, 컨트롤러는 목록을 순서 그대로 `routes` 배열로 직렬화한다(재정렬·병합 금지). 목록이 비면 404로 매핑한다.
+`RoutesFound.routes`의 각 `RouteResult`가 API.md §2 `routes[]` 원소에 1:1로 대응한다. 컨트롤러는 순서대로 직렬화한다(재정렬·병합 금지). 일반 성공은 최상위 `summary=null`이고 새 지표는 후보의 summary에 있다. `SamePlace`는 HTTP 200, 최상위 summary 0m·0초, `routes=[]`이며 새 지표를 추가하지 않는다. 서로 다른 대상의 경로 없음과 동일 장소 성공을 배열 길이로 혼동하지 않는다.
 
 ## 검증 (Verification)
 
 ### 단위 테스트
+
+- #13 추가 검증 대상: 실내/실외/혼합·계단·엘리베이터 제외 비율과 반올림, 보행 거리 0, 혼잡 구간 시작·종료·주말·날짜 변경, 앞선 수직 이동 시간 누적, 연속/재탑승, step 반올림 오차, 요청당 시계 1회와 모드 공통 기준.
 - `DijkstraTest`: 손으로 만든 5~7노드 그래프에서 최단 경로의 순서·총 가중치 정확성.
 - `WeightPolicyTest`: 동일 그래프에서 3가지 모드가 서로 다른 경로(또는 동일한 경로일 경우 가중치 차이)를 선택하는지.
 - `StepExtractorTest`:
@@ -235,6 +252,8 @@ List<RouteResult> route(long fromNodeId, long toNodeId, Set<RoutingMode> modes):
 - `BearingCalculatorTest`: 동서남북 4 방향에 대한 방위각 값(0°/90°/180°/270°)이 ±1° 이내.
 
 ### 통합 테스트 (Testcontainers)
+
+- #13 추가 검증 대상: ELEVATOR의 `congested` true/false와 STAIR 키 생략, 일반 step의 meta 생략, 후보 summary 필수값·범위, SAME_PLACE 기존 형태, 장소 UUID/숫자 ID·미매핑 호환, 기존 거리·시간·접근점 선택 보존, OpenAPI와 실제 JSON 계약 일치.
 - `RouteIntegrationTest`: PG+ES 컨테이너 기동 → 시드 데이터 → `RouteService.route(...)` 직접 호출 → 각 후보의 polyline·steps 검증.
 - `MultiRouteTest`: `modes`를 비운 채 호출했을 때 결과가 3개이고 `RoutingMode` 선언 순서와 일치하는지, 각 `RouteResult`가 자신의 `mode`를 보유하는지. 서로 다른 모드가 동일 노드열을 산출해도 **병합되지 않고 2개로 남는지**. 특정 모드만 경로가 없을 때 그 원소만 빠지고 나머지는 정상 반환되는지, 전 모드 실패 시 빈 목록인지.
 - `MultiEntranceTest`: 공학관 SYMBOLIC 노드(자식 ENTRANCE 노드 정문/후문/3층 연결통로) → T501호 라우팅 시, 동일한 목적지에 대해 사용된 `usedSource`가 항상 최단 입구 조합과 일치하는지, 출발 ENTRANCE 노드의 name이 응답에 포함되는지. 모드별로 `usedSource`가 갈리는 케이스에서 후보마다 서로 다른 `entranceLabel`이 담기는지.
@@ -248,9 +267,9 @@ Figma 시안과 본 문서가 어긋나던 3건은 **모두 확정되었다**(20
 
 - ✅ **다중 경로 후보 — 수용.** `RouteService`가 모드별 후보를 목록으로 반환한다(§6). 계약은 [API.md](API.md) §2 `routes[]`.
 - ✅ **실내 회전 지시 — 미제공으로 확정.** §5 실내 회전 무시 규칙을 그대로 유지한다. `TURN_LEFT`/`TURN_RIGHT`는 진입·진출 간선이 **둘 다 실외**(`edge.is_indoor = false`)일 때만 생성하며, Figma `길 안내_걷기`의 "엘리베이터에서 내려 왼쪽 복도로 30m 이동" 같은 실내 회전 문구는 백엔드가 만들지 않는다. 실내 구간은 층 이동 구간(`FLOOR_CHANGE`), 건물 출입 이벤트(`ENTER_BUILDING`/`EXIT_BUILDING`), 보행 구간(`WALK`), `road`(복도명)·거리로 안내한다.
-- ✅ **현재 위치 출발 — 미제공으로 확정.** 출발·도착은 `nodeId`로만 지정한다. 좌표를 출발점으로 받는 파라미터는 두지 않으며, [../DRAFT.md](../DRAFT.md) §1.1의 실시간 위치 비대상 선언이 유효하다. Figma `marker_user point`에 대응하는 계약은 없다.
+- ✅ **현재 위치 출발 — 미제공으로 확정.** 출발·도착은 숫자 `nodeId` 또는 활성 장소 UUID로 지정한다. 좌표를 출발점으로 받는 파라미터는 두지 않으며, [../DRAFT.md](../DRAFT.md) §1.1의 실시간 위치 비대상 선언이 유효하다. Figma `marker_user point`에 대응하는 계약은 없다.
 
-미결로 남은 것은 경로 요약의 **`실내 40%`** 지표와 **연결통로(구름다리)** 표현뿐이다. 전자는 `summary.features`에 없고, 후자는 `EdgeType`에 대응 종류가 없다([SPEC_ALIGNMENT.md §4-9, §5-4](SPEC_ALIGNMENT.md#4-미반영-항목-백로그)).
+경로 요약의 **실내 비율**과 **엘리베이터 혼잡 표시**는 #13의 §6-1 계약으로 구현한다. 소스 대조 문서의 해결 표시는 설계 결정의 완료이며 서비스 배포·검증 완료와 구분한다. 연결통로 표현 등 다른 백로그는 [SPEC_ALIGNMENT.md](SPEC_ALIGNMENT.md)를 따른다.
 
 ## 참조 (References)
 

@@ -6,12 +6,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -84,7 +89,8 @@ class PlaceRoutingTest {
         repository = mock(NodeRepository.class);
         registry = mock(GraphRegistry.class);
         when(registry.snapshot()).thenReturn(GraphSnapshot.of(nodes, edges, places));
-        service = new RouteService(registry, repository, true);
+        service = new RouteService(registry, repository, true,
+                Clock.fixed(Instant.parse("2026-10-05T00:55:00Z"), ZoneOffset.UTC));
         mvc = MockMvcBuilders.standaloneSetup(new RouteController(service))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
@@ -98,6 +104,8 @@ class PlaceRoutingTest {
                 .andExpect(jsonPath("$.status").value("SAME_PLACE"))
                 .andExpect(jsonPath("$.summary.distanceMeters").value(0.0))
                 .andExpect(jsonPath("$.summary.durationSeconds").value(0))
+                .andExpect(jsonPath("$.summary.indoorPercent").doesNotExist())
+                .andExpect(jsonPath("$.summary.elevatorCongested").doesNotExist())
                 .andExpect(jsonPath("$.routes").isEmpty())
                 .andExpect(jsonPath("$.polyline").doesNotExist())
                 .andExpect(jsonPath("$.steps").doesNotExist())
@@ -123,10 +131,17 @@ class PlaceRoutingTest {
                 .andExpect(jsonPath("$.routes.length()").value(3))
                 .andExpect(jsonPath("$.routes[0].from.usedNodeId").value(31))
                 .andExpect(jsonPath("$.routes[0].to.usedNodeId").value(41))
+                .andExpect(jsonPath("$.routes[0].summary.indoorPercent").value(0))
+                .andExpect(jsonPath("$.routes[0].summary.elevatorCongested").value(false))
                 .andExpect(jsonPath("$.routes[1].from.nodeId").value(31))
                 .andExpect(jsonPath("$.routes[1].from.placeId").value(roomA.toString()))
                 .andExpect(jsonPath("$.routes[1].from.usedNodeId").value(32))
                 .andExpect(jsonPath("$.routes[1].to.usedNodeId").value(42))
+                .andExpect(jsonPath("$.routes[1].summary.indoorPercent").value(100))
+                .andExpect(jsonPath("$.routes[1].summary.elevatorCongested").value(false))
+                .andExpect(jsonPath("$.routes[2].from.usedNodeId").value(31))
+                .andExpect(jsonPath("$.routes[2].to.usedNodeId").value(41))
+                .andExpect(jsonPath("$.routes[2].summary.indoorPercent").value(0))
                 .andExpect(jsonPath("$.routes[1].from.multiEntrance").value(true))
                 .andExpect(jsonPath("$.routes[1].from.entranceName").value("node-32"));
         verifyNoInteractions(repository);
@@ -167,8 +182,31 @@ class PlaceRoutingTest {
         for (int index = 0; index < 3; index++) {
             response.andExpect(jsonPath("$.routes[" + index + "].summary.distanceMeters").value(0.0))
                     .andExpect(jsonPath("$.routes[" + index + "].summary.durationSeconds").value(44))
-                    .andExpect(jsonPath("$.routes[" + index + "].steps[1].type").value("FLOOR_CHANGE"));
+                    .andExpect(jsonPath("$.routes[" + index + "].summary.indoorPercent").value(0))
+                    .andExpect(jsonPath("$.routes[" + index + "].summary.elevatorCongested").value(true))
+                    .andExpect(jsonPath("$.routes[" + index + "].steps[1].type").value("FLOOR_CHANGE"))
+                    .andExpect(jsonPath("$.routes[" + index + "].steps[1].meta.congested").value(true));
         }
+    }
+
+    @Test
+    void placeRoutingCapturesOneTimeForEveryModeThroughTheLegacyNodeOverload() {
+        Clock clock = mock(Clock.class);
+        when(clock.getZone()).thenReturn(ZoneOffset.UTC);
+        when(clock.instant()).thenReturn(
+                Instant.parse("2026-10-04T23:49:59Z"),
+                Instant.parse("2026-10-04T23:50:00Z"));
+        RouteService timedService = new RouteService(registry, repository, true, clock);
+
+        var routes = timedService.route(101, 102, Set.of());
+
+        assertThat(routes).hasSize(3);
+        assertThat(routes).allSatisfy(route -> {
+            assertThat(route.summary().elevatorCongested()).isFalse();
+            assertThat(route.steps().get(1).meta().congested()).isFalse();
+        });
+        verify(clock, times(1)).instant();
+        verifyNoInteractions(repository);
     }
 
     @Test

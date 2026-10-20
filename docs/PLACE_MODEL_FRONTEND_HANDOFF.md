@@ -2,7 +2,7 @@
 
 이 문서는 장소 검색·다중 출입구 길찾기·소개 API를 사용하는 프론트엔드의 적용 계약이다. `PLACE_MODEL_ENABLED=true`와 미매핑 노드 검색 호환 개선을 포함한 서버를 대상으로 한다. 배포·재색인·기능 활성화의 성공 여부를 보고하는 문서는 아니며, 실제 적용 상태는 운영 검증 결과로 별도 확인한다. 이 문서를 작성하면서 프론트엔드 코드는 수정하지 않았다.
 
-상세 계약은 [장소 모델 API](PLACE_MODEL_API.md), [소개 API](PLACE_INFO_API.md), 운영 절차는 [전환 문서](PLACE_MODEL_MIGRATION.md)를 함께 참고한다.
+상세 계약은 [장소 모델 API](PLACE_MODEL_API.md), [소개 API](PLACE_INFO_API.md), 운영 절차는 [전환 문서](PLACE_MODEL_MIGRATION.md)를 함께 참고한다. #13의 실내 비율·엘리베이터 혼잡 표시는 [라우팅 지표 API](ROUTE_INDICATORS_API.md)에 별도로 정리한다. 새 필드는 구현·검증 후 배포할 대상이며 실제 배포 확인 후 연동한다.
 
 ## 현재 코드에서 필요한 변경
 
@@ -15,6 +15,7 @@
 | 필수 | `Frontend/orval.config.ts`, `src/api/generated/**` | API 태그 필터를 확장하고 최신 OpenAPI로 요청 함수·DTO·Zod를 함께 재생성한다. |
 | 필수 | `Frontend/src/api/search/useSearchSuggestions.ts` | `placeId`, `placeKind`, `entranceCount`를 보존하고 `placeId=null`인 서버 결과도 숫자 `nodeId`로 계속 사용할 수 있게 한다. |
 | 필수 | `Frontend/src/api/route/useRouteSearch.ts` | 활성화 전 경로 캐시를 재사용하지 않도록 갱신한다. 현재 `staleTime: Infinity`다. |
+| #13 배포 후 지표 표시 적용 시 | 길찾기 DTO·경로 카드·엘리베이터 안내 | 후보별 `indoorPercent`, `elevatorCongested`와 ELEVATOR의 `meta.congested`를 읽는다. STAIR에서는 키가 생략된다. 시각 의존 응답이므로 이전 혼잡 값을 무기한 재사용하지 않는다. |
 | UUID 기반 화면 적용 시 | `Frontend/src/types/room.ts`, 검색 결과·네비게이션·즐겨찾기 타입 | UUID 문자열과 기존 숫자 노드 ID를 분리한다. 현재 `RoomShape.placeId`는 `number \| null`이라 서버 UUID를 담을 수 없다. |
 | 상세·소개 적용 시 | `Frontend/src/api/node/useNodeDetail.ts`, 건물·실내·마커 카드 | 장소 상세의 `primary`와 기존 노드 상세의 `isPrimary`를 구분하고, 소개를 서버 응답으로 표시한다. |
 | 장소 단위 저장 적용 시 | `Frontend/src/hooks/useFavorites.tsx` | 건물명/호실명 기반 키를 서버 장소 식별자와 분리한다. 동일 이름의 다른 장소를 합치지 않는다. |
@@ -28,6 +29,7 @@
 현재 생성물에서 누락되거나 오래된 계약은 다음과 같다.
 
 - `RouteResponse`: 현재 `routes`만 선언한다. `status`, 최상위 `summary`를 읽어야 한다.
+- #13 배포 후 `SummaryDto`의 `indoorPercent`(0~100 정수), `elevatorCongested`(boolean), `FloorChangeMetaDto`의 ELEVATOR 전용 `congested`를 반영한다. SAME_PLACE 최상위 summary에는 새 필드가 없다. 혼잡은 시간표 규칙이며 실시간 측정으로 표현하지 않는다.
 - `RouteParams`: 현재 두 숫자 노드 ID가 필수다. 각 끝점에 숫자 노드 ID 또는 UUID 장소 ID 중 하나를 보낼 수 있어야 한다.
 - `EndpointDto`: `placeId`가 없고 `nodeId`, `lat`, `lng`의 `null`을 표현하지 못한다. 일반 POI의 `usedNodeId`가 요청 ID와 항상 같다는 기존 주석도 더 이상 맞지 않는다.
 - `NodeSuggestionResponse`: `placeId`, `placeKind`, `entranceCount`가 빠져 있다.
