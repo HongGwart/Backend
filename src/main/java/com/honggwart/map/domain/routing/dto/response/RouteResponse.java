@@ -1,10 +1,12 @@
 package com.honggwart.map.domain.routing.dto.response;
 
 import java.util.List;
+import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.honggwart.map.domain.routing.domain.instruction.RouteStep;
 import com.honggwart.map.domain.routing.domain.RouteResult;
+import com.honggwart.map.domain.routing.domain.RouteQueryResult;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -20,14 +22,29 @@ import io.swagger.v3.oas.annotations.media.Schema;
  */
 @Schema(description = "길찾기 응답")
 public record RouteResponse(
+        @Schema(description = "동일 장소 성공 또는 경로 탐색 성공", allowableValues = {"SAME_PLACE", "ROUTES_FOUND"})
+        String status,
+        @JsonInclude(JsonInclude.Include.ALWAYS)
+        @Schema(description = "SAME_PLACE이면 거리·시간 0, 일반 경로이면 null", types = {"object", "null"})
+        SamePlaceSummary summary,
         @Schema(description = "경로 후보 목록. SHORTEST → INDOOR_PREFERRED → STAIR_AVOIDANCE 순서로 고정된다. "
                 + "경로가 없는 모드는 빠지고, mode를 지정해도 길이 1의 배열이다.")
         List<RouteDto> routes
 ) {
 
     public static RouteResponse from(List<RouteResult> results) {
-        return new RouteResponse(results.stream().map(RouteDto::from).toList());
+        return new RouteResponse("ROUTES_FOUND", null, results.stream().map(RouteDto::from).toList());
     }
+
+    public static RouteResponse from(RouteQueryResult result) {
+        return switch (result) {
+            case RouteQueryResult.SamePlace ignored -> new RouteResponse("SAME_PLACE", new SamePlaceSummary(0, 0), List.of());
+            case RouteQueryResult.RoutesFound found -> from(found.routes());
+        };
+    }
+
+    @Schema(description = "동일 장소의 이동 요약")
+    public record SamePlaceSummary(double distanceMeters, long durationSeconds) {}
 
     @Schema(description = "경로 후보 하나")
     public record RouteDto(
@@ -101,26 +118,27 @@ public record RouteResponse(
     ) {
     }
 
-    @Schema(description = "출발·도착 지점. name·lat·lng는 usedNodeId가 아니라 요청한 nodeId 기준이다.")
+    @Schema(description = "출발·도착 지점. 장소 표시 정보와 실제 선택한 접근 노드를 구분한다.")
     public record EndpointDto(
-            @Schema(description = "요청한 노드 ID(fromNodeId 또는 toNodeId)")
-            long nodeId,
+            @Schema(description = "요청한 노드 ID. 장소 ID로 요청한 경우 null", types = {"integer", "null"}, format = "int64")
+            Long nodeId,
+            @Schema(description = "해석한 장소 ID. 장소에 매핑되지 않은 노드는 null", types = {"string", "null"}, format = "uuid")
+            UUID placeId,
             @Schema(description = "nodeId 노드의 표시명. display_name이 없으면 name이다.")
             String name,
-            @Schema(description = "nodeId 노드의 위도")
-            double lat,
-            @Schema(description = "nodeId 노드의 경도")
-            double lng,
-            @Schema(description = "경로가 실제로 출발·도착한 노드 ID. nodeId가 SYMBOLIC(건물 등)이면 그 자손 중 하나이고, "
-                    + "아니면 nodeId와 같다.")
+            @Schema(description = "표시 지점의 위도. 검수한 표시 좌표가 없으면 null", types = {"number", "null"})
+            Double lat,
+            @Schema(description = "표시 지점의 경도. 검수한 표시 좌표가 없으면 null", types = {"number", "null"})
+            Double lng,
+            @Schema(description = "경로가 실제로 출발·도착한 접근 노드 ID. 장소에 매핑된 POI도 요청 nodeId와 다를 수 있다.")
             long usedNodeId,
-            @Schema(description = "usedNodeId가 출입구(ENTRANCE)일 때 그 이름(예: 정문). 출입구가 아니면 null이다.")
+            @Schema(description = "선택한 장소 접근점의 이름. 장소 미등록 일반 노드는 null이다.")
             String entranceName,
-            @Schema(description = "nodeId가 출입구(ENTRANCE) 자손을 2개 이상 가지면 true")
+            @Schema(description = "선택한 장소의 명시적 접근점이 2개 이상이면 true")
             boolean multiEntrance
     ) {
         static EndpointDto from(RouteResult.Endpoint endpoint) {
-            return new EndpointDto(endpoint.nodeId(), endpoint.name(), endpoint.lat(), endpoint.lng(),
+            return new EndpointDto(endpoint.nodeId(), endpoint.placeId(), endpoint.name(), endpoint.lat(), endpoint.lng(),
                     endpoint.usedNodeId(), endpoint.entranceName(), endpoint.multiEntrance());
         }
     }

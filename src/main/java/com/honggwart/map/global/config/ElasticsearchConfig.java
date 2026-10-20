@@ -5,11 +5,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
 import org.springframework.data.elasticsearch.core.IndexOperations;
 
 import com.honggwart.map.domain.search.domain.NodeDocument;
 import com.honggwart.map.domain.search.application.NodeIndexer;
+import com.honggwart.map.domain.search.application.PlaceIndexSync;
 
 /**
  * ES 인덱스 부트스트랩 (SEARCH.md §2).
@@ -29,14 +31,28 @@ public class ElasticsearchConfig implements ApplicationRunner {
 
     private final ElasticsearchOperations elasticsearchOperations;
     private final NodeIndexer nodeIndexer;
+    private final PlaceIndexSync placeIndex;
+    private final boolean placesEnabled;
 
-    public ElasticsearchConfig(ElasticsearchOperations elasticsearchOperations, NodeIndexer nodeIndexer) {
+    public ElasticsearchConfig(ElasticsearchOperations elasticsearchOperations, NodeIndexer nodeIndexer,
+                               PlaceIndexSync placeIndex,
+                               @Value("${app.places.enabled:false}") boolean placesEnabled) {
         this.elasticsearchOperations = elasticsearchOperations;
         this.nodeIndexer = nodeIndexer;
+        this.placeIndex = placeIndex;
+        this.placesEnabled = placesEnabled;
     }
 
     @Override
     public void run(ApplicationArguments args) {
+        if (placesEnabled) {
+            try { reconcileIndexWithDatabase(); }
+            catch (RuntimeException failure) {
+                if (!placeIndex.available()) throw failure;
+                log.warn("Place rebuild failed; serving previous alias while the durable retry queue recovers it.");
+            }
+            return;
+        }
         createIndexIfAbsent();
         reconcileIndexWithDatabase();
     }
@@ -55,6 +71,7 @@ public class ElasticsearchConfig implements ApplicationRunner {
 
     /** 인덱스가 없으면 settings·mappings와 함께 생성한다. 이미 있으면 아무것도 하지 않는다. */
     public void createIndexIfAbsent() {
+        if (placesEnabled) return; // Place rebuild creates a verified candidate and switches its alias.
         IndexOperations indexOperations = elasticsearchOperations.indexOps(NodeDocument.class);
         if (indexOperations.exists()) {
             return;

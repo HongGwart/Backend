@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
@@ -45,17 +46,23 @@ public class NodeIndexer {
     private final FacilityRepository facilityRepository;
     private final NodeSearchRepository nodeSearchRepository;
     private final ElasticsearchOperations elasticsearchOperations;
+    private final PlaceIndexSync placeIndex;
+    private final boolean placesEnabled;
 
     public NodeIndexer(NodeRepository nodeRepository,
                        NodeAliasRepository nodeAliasRepository,
                        FacilityRepository facilityRepository,
                        NodeSearchRepository nodeSearchRepository,
-                       ElasticsearchOperations elasticsearchOperations) {
+                       ElasticsearchOperations elasticsearchOperations,
+                       PlaceIndexSync placeIndex,
+                       @Value("${app.places.enabled:false}") boolean placesEnabled) {
         this.nodeRepository = nodeRepository;
         this.nodeAliasRepository = nodeAliasRepository;
         this.facilityRepository = facilityRepository;
         this.nodeSearchRepository = nodeSearchRepository;
         this.elasticsearchOperations = elasticsearchOperations;
+        this.placeIndex = placeIndex;
+        this.placesEnabled = placesEnabled;
     }
 
     /**
@@ -73,6 +80,10 @@ public class NodeIndexer {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
     public void onNodePersisted(NodePersistedEvent event) {
+        if (placesEnabled) {
+            placeIndex.nodeChanged(event.nodeId());
+            return;
+        }
         try {
             index(event.nodeId());
         } catch (Exception exception) {
@@ -82,6 +93,9 @@ public class NodeIndexer {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onNodeDeleted(NodeDeletedEvent event) {
+        // A deleted node no longer identifies its old owner. Place write guards emit
+        // PlaceChangedEvent with the pre-delete owner, including the final-door case.
+        if (placesEnabled) return;
         try {
             delete(event.nodeId());
         } catch (Exception exception) {
@@ -97,6 +111,7 @@ public class NodeIndexer {
      */
     @Transactional(readOnly = true)
     public int reindexAll() {
+        if (placesEnabled) return placeIndex.rebuild();
         // 색인 대상 조건은 여기에도 반드시 건다(SEARCH.md §2 — 색인 경로 양쪽 모두).
         List<Node> targets = nodeRepository.findAllBySearchableTrue();
         if (targets.isEmpty()) {
@@ -123,6 +138,10 @@ public class NodeIndexer {
     /** 단건 색인. {@code searchable=false}이거나 토큰이 없으면 색인 대신 삭제한다. */
     @Transactional(readOnly = true)
     public void index(long nodeId) {
+        if (placesEnabled) {
+            placeIndex.nodeChanged(nodeId);
+            return;
+        }
         Node node = nodeRepository.findById(nodeId).orElse(null);
         if (node == null || !node.isSearchable()) {
             // searchable이 true → false로 바뀐 경우도 삭제로 처리한다(SEARCH.md §4).
@@ -141,6 +160,7 @@ public class NodeIndexer {
     }
 
     public void delete(long nodeId) {
+        if (placesEnabled) return;
         nodeSearchRepository.deleteById(String.valueOf(nodeId));
         refresh();
     }

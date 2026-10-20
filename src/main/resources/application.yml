@@ -38,3 +38,8 @@ springdoc:
     path: /swagger-ui.html
     tags-sorter: alpha
     operations-sorter: method
+
+# Enable only after reviewed place mapping and search/graph verification.
+app:
+  places:
+    enabled: ${PLACE_MODEL_ENABLED:false}

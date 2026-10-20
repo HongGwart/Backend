@@ -2,6 +2,6 @@ package com.honggwart.map.domain.search.dto.response;
 
 import java.util.List;
 
-/** 응답 단위는 node_id다. searchable=true인 노드만 나온다(SEARCH.md §2). */
+/** 장소 기능 활성화 시 searchable=true인 활성 장소당 한 항목이다. */
 public record AutocompleteResponse(List<NodeSuggestionResponse> suggestions) {
 }

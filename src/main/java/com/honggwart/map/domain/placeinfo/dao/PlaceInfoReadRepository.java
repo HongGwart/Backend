@@ -36,12 +36,16 @@ public class PlaceInfoReadRepository {
                        b.building_node_id, b.building_code, b.building_name,
                        b.introduction as building_introduction, b.main_entrance_text,
                        b.operating_hours_text as building_hours, b.facility_inventory_complete,
-                       f.id as facility_id, f.category, f.on_campus,
-                       p.introduction as facility_introduction, p.operating_hours_text as facility_hours
+                       f.id as facility_id,
+                       case when f.place_id is not null then cp.category else f.category end as category,
+                       case when f.place_id is not null then cp.on_campus else f.on_campus end as on_campus,
+                       case when f.place_id is not null then cp.introduction else p.introduction end as facility_introduction,
+                       case when f.place_id is not null then cp.operating_hours_text else p.operating_hours_text end as facility_hours
                   from ancestry a join node n on n.id=a.id
                   left join building_profile b on b.building_node_id=n.id
                   left join facility f on f.node_id=n.id
                   left join facility_profile p on p.facility_id=f.id
+                  left join place_facility_profile cp on cp.place_id=f.place_id
                  order by a.requested_id, a.depth
                 """, Map.of("ids", ids), this::ancestor);
         Map<Long, List<Ancestor>> result = new LinkedHashMap<>();
@@ -75,6 +79,16 @@ public class PlaceInfoReadRepository {
                         rs.getInt("depth"), rs.getObject("nested_building_id", Long.class),
                         rs.getObject("facility_id", Long.class), rs.getString("category"),
                         rs.getString("source_record_key"), rs.getBoolean("has_children")));
+    }
+
+    public Map<UUID,BuildingData> canonicalBuildings(Collection<UUID> ids) {
+        if(ids.isEmpty())return Map.of();
+        Map<UUID,BuildingData> result=new HashMap<>();
+        jdbc.query("select * from building_profile where place_id in (:ids)",Map.of("ids",ids),rs->{
+            result.put(rs.getObject("place_id",UUID.class),new BuildingData(rs.getLong("building_node_id"),rs.getString("building_code"),
+                rs.getString("building_name"),rs.getString("introduction"),rs.getString("main_entrance_text"),
+                rs.getString("operating_hours_text"),rs.getBoolean("facility_inventory_complete")));});
+        return result;
     }
 
     private Ancestor ancestor(ResultSet rs, int index) throws SQLException {

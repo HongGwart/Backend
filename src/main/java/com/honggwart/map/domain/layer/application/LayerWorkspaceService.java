@@ -29,6 +29,10 @@ import com.honggwart.map.domain.node.domain.Node;
 import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.domain.node.domain.event.NodeDeletedEvent;
 import com.honggwart.map.domain.node.domain.event.NodePersistedEvent;
+import com.honggwart.map.domain.place.application.PlaceCatalog;
+import com.honggwart.map.domain.place.application.PlaceCommands;
+import com.honggwart.map.domain.place.application.PlaceCommands.ChangeSet;
+import com.honggwart.map.domain.place.domain.PlaceView;
 import com.honggwart.map.domain.routing.domain.event.GraphChangedEvent;
 import com.honggwart.map.global.exception.CustomException;
 import com.honggwart.map.global.exception.ErrorCode;
@@ -46,12 +50,15 @@ public class LayerWorkspaceService {
     private final NodeRepository nodes;
     private final EdgeRepository edges;
     private final ApplicationEventPublisher events;
+    private final PlaceCommands places;
+    private final PlaceCatalog placeCatalog;
     @PersistenceContext private EntityManager entityManager;
 
     public LayerWorkspaceService(MapLayerRepository layers, MapLayerLocationRepository locations, OverlayImageRepository images,
                                  NodeRepository nodes, EdgeRepository edges,
-                                 ApplicationEventPublisher events) {
+                                 ApplicationEventPublisher events, PlaceCommands places, PlaceCatalog placeCatalog) {
         this.layers = layers; this.locations = locations; this.images = images; this.nodes = nodes; this.edges = edges; this.events = events;
+        this.places = places; this.placeCatalog = placeCatalog;
     }
 
     @Transactional(readOnly = true)
@@ -153,13 +160,21 @@ public class LayerWorkspaceService {
                     .editorFeatureId(old.getEditorFeatureId() == null ? UUID.randomUUID() : old.getEditorFeatureId())
                     .editorSegmentIndex(old.getEditorSegmentIndex()).build());
         }
+        entityManager.flush();
+        Map<Long,Long> copies = new LinkedHashMap<>();
+        copied.forEach((oldId, fresh) -> copies.put(oldId, fresh.getId()));
+        places.copyPlaces(copies);
+        places.nodesSaved(copied.values().stream().map(Node::getId).toList());
         bump(target); publish(copied.values(), List.of());
         return summary(target);
     }
 
     @Transactional
     public void delete(long id, DeleteRequest request) {
-        MapLayer layer = lock(id, request.expectedRevision());
+        requirePlaceProtocol(request.protocolVersion(), request.placeChanges());
+        Map<Long,MapLayer> owners = lockPlaceOwners(id, request.expectedRevision(),
+                request.placeChanges(), request.referenceRevisions());
+        MapLayer layer = owners.get(id);
         requireProtocol(layer, request.protocolVersion());
         if (!layer.getName().equals(request.confirmationName())) validation("삭제 확인 이름이 일치하지 않습니다.");
         List<Node> owned = nodes.findAllByLayerIdOrderById(id);
@@ -169,10 +184,14 @@ public class LayerWorkspaceService {
                     && (edge.getLayer() == null || edge.getLayer().getId() != id))
                 validation("다른 작업 화면에서 연결 중인 노드가 있습니다. 연결을 먼저 삭제하세요.");
         }
+        entityManager.flush();
+        if (hasPlaceChanges(request.placeChanges())) places.apply(request.placeChanges(), Map.of());
+        places.beforeDelete(ownedIds);
         edges.deleteAllByLayerId(id); edges.flush();
         images.deleteAllByLayerId(id);
         nodes.deleteAll(owned); locations.deleteAllByLayerId(id);
         layers.delete(layer);
+        owners.forEach((ownerId, owner) -> { if (ownerId != id) bump(owner); });
         for (Long nodeId : ownedIds) events.publishEvent(new NodeDeletedEvent(nodeId));
         events.publishEvent(new GraphChangedEvent());
     }
@@ -182,12 +201,13 @@ public class LayerWorkspaceService {
 
     @Transactional(readOnly = true)
     public Snapshot snapshot(long id, Integer protocolVersion) {
-        MapLayer layer = find(id); requireProtocol(layer, protocolVersion); return snapshotOf(layer);
+        MapLayer layer = find(id); requireProtocol(layer, protocolVersion); return snapshotOf(layer, protocolVersion);
     }
 
     @Transactional
     @SuppressWarnings("unchecked")
     public Snapshot saveSnapshot(long id, SnapshotRequest request) {
+        requirePlaceProtocol(request.protocolVersion(), request.placeChanges());
         // Discover dependencies before taking locks; recheck ownership after the
         // sorted owner/node locks to make transfers race safely with editing.
         Map<String,Object> geojson = request.geojson();
@@ -196,6 +216,9 @@ public class LayerWorkspaceService {
         List<?> featureList = (List<?>)geojson.get("features");
         Map<Long,Long> expected = request.referenceRevisions() == null ? Map.of() : request.referenceRevisions();
         Set<Long> dependencyIds = new TreeSet<>(); dependencyIds.add(id);
+        Set<Long> placeOwners = hasPlaceChanges(request.placeChanges())
+                ? new TreeSet<>(places.affectedLayerIds(request.placeChanges())) : Set.of();
+        dependencyIds.addAll(placeOwners);
         // Include existing outbound references even when the submitted snapshot
         // removes their edges; removing a reference is still a graph mutation.
         for (Object[] owners : edges.findEndpointOwnersByLayerId(id))
@@ -225,9 +248,15 @@ public class LayerWorkspaceService {
         MapLayer layer = locked.get(id); requireProtocol(layer, request.protocolVersion());
         Map<Long,Node> foreign = new LinkedHashMap<>();
         Set<Long> nodeLocks = new TreeSet<>(initiallyOwnedIds); nodeLocks.addAll(foreignNodeIds); nodeLocks.addAll(incidentEndpointIds);
+        if (hasPlaceChanges(request.placeChanges())) nodeLocks.addAll(places.changedNodeIds(request.placeChanges(), Map.of()));
         for (Long nodeId : nodeLocks) {
             Node lockedNode = nodes.findLockedById(nodeId).orElseThrow(() -> new CustomException(ErrorCode.NODE_NOT_FOUND));
             entityManager.refresh(lockedNode, LockModeType.PESSIMISTIC_WRITE);
+        }
+        if (hasPlaceChanges(request.placeChanges())) {
+            Set<Long> currentPlaceOwners = places.affectedLayerIds(request.placeChanges());
+            if (!locked.keySet().containsAll(currentPlaceOwners)) conflict();
+            placeOwners.addAll(currentPlaceOwners);
         }
         for (Long nodeId : foreignNodeIds) {
             Node node = nodes.findById(nodeId).orElseThrow();
@@ -242,6 +271,8 @@ public class LayerWorkspaceService {
         List<Edge> oldEdges = edges.findAllByLayerIdOrderByEditorFeatureIdAscEditorSegmentIndexAsc(id);
         oldEdges.forEach(edge -> entityManager.refresh(edge));
         Map<UUID,Node> byEditor = oldNodes.stream().filter(n -> n.getEditorId() != null).collect(Collectors.toMap(Node::getEditorId, n -> n));
+        Set<Long> explicitlyChangedNodes = explicitPlaceNodeIds(request.placeChanges());
+        Set<UUID> explicitlyChangedEditors = explicitPlaceEditors(request.placeChanges());
         NodeLocation selectedDefault = request.defaultLocation() == null ? defaultLocation(layer) : checkedLocation(layer, request.defaultLocation());
         if (!isV2(request.protocolVersion()) && request.defaultLocation() != null && !selectedDefault.equals(defaultLocation(layer)))
             validation("소속 편집에는 protocolVersion=2가 필요합니다.");
@@ -322,6 +353,13 @@ public class LayerWorkspaceService {
             if (node == null) node = Node.builder().layer(layer).editorId(editorId).nodeType(NodeType.WAYPOINT).build();
             else if (meters(c,new Coord(node.getLng(),node.getLat())) > COORD_EPSILON_METERS
                     || !nodeLocation(node).equals(location) || pointChanges(node,point)) changedNodeIds.add(node.getId());
+            if (!explicitlyChangedNodes.contains(node.getId()) && !explicitlyChangedEditors.contains(editorId)) {
+                Node parent = location.buildingNodeId() == null ? null : nodes.findById(location.buildingNodeId()).orElseThrow();
+                places.validateNodeChange(node, point == null ? node.getName() : string(point.props.get("name")),
+                        point == null ? node.getNodeType() : nodeType(point.props), parent, location.floor(), location.floorOrder(),
+                        point == null ? node.getRoomNumber() : string(point.props.get("roomNumber")),
+                        point == null ? node.isSearchable() : bool(point.props.get("searchable")));
+            }
             node.setLat(c.lat); node.setLng(c.lng); applyLocation(node,location);
             if (point != null) {
                 node.setName(string(point.props.get("name"))); node.setRoomNumber(string(point.props.get("roomNumber")));
@@ -360,9 +398,17 @@ public class LayerWorkspaceService {
                 retainedEdges.add(edges.save(edge).getId());
             }
         }
+        entityManager.flush();
+        if (hasPlaceChanges(request.placeChanges())) {
+            Map<UUID,Long> editorNodeIds = new LinkedHashMap<>();
+            current.forEach((editor, node) -> editorNodeIds.put(editor, node.getId()));
+            places.apply(request.placeChanges(), editorNodeIds);
+        }
+        places.beforeDelete(removedIds);
         edges.deleteAll(oldEdges.stream().filter(e -> !retainedEdges.contains(e.getId())).toList()); edges.flush();
         nodes.deleteAll(removed);
         Set<Long> affectedOwners = new TreeSet<>(); affectedOwners.add(id);
+        affectedOwners.addAll(placeOwners);
         for (Edge edge : incidentForeign) if (changedNodeIds.contains(edge.getFromNode().getId()) || changedNodeIds.contains(edge.getToNode().getId())) {
             if (edge.getWeightMode() == WeightMode.AUTO) edge.setWeight(distance(edge.getFromNode(),edge.getToNode()));
             if (edge.getLayer() != null) affectedOwners.add(edge.getLayer().getId());
@@ -370,7 +416,8 @@ public class LayerWorkspaceService {
         layer.setDefaultLocation(locationMap(selectedDefault)); applyImageTransforms(layer,request.images());
         for (Long affected : affectedOwners) bump(locked.get(affected));
         publish(current.values(),removed); edges.flush(); nodes.flush(); layers.flush();
-        return snapshotOf(layer);
+        places.nodesSaved(current.values().stream().map(Node::getId).toList());
+        return snapshotOf(layer, request.protocolVersion());
     }
 
     @Transactional
@@ -451,12 +498,18 @@ public class LayerWorkspaceService {
         catch (RuntimeException e) { validation("transport는 STAIR 또는 ELEVATOR여야 합니다."); return -1; }
         if (type != EdgeType.STAIR && type != EdgeType.ELEVATOR) validation("transport는 STAIR 또는 ELEVATOR여야 합니다.");
         positiveWeight(request.weight());
+        places.validateNodeChange(from, from.getName(), NodeType.VERTICAL_LINK, from.getParentNode(),
+                from.getFloor(), from.getFloorOrder(), from.getRoomNumber(), from.isSearchable());
+        places.validateNodeChange(to, to.getName(), NodeType.VERTICAL_LINK, to.getParentNode(),
+                to.getFloor(), to.getFloorOrder(), to.getRoomNumber(), to.isSearchable());
         from.setNodeType(NodeType.VERTICAL_LINK); to.setNodeType(NodeType.VERTICAL_LINK);
         // Compatibility endpoint: unowned legacy connections can be explicitly
         // adopted by the transfer tool. V2 editors create owned snapshot edges.
         Edge edge = edges.save(Edge.builder().fromNode(from).toNode(to).weight(request.weight()).weightMode(WeightMode.MANUAL)
                 .edgeType(type).indoor(true).bidirectional(request.bidirectional()).properties(new LinkedHashMap<>()).build());
-        owners.forEach(this::bump); publish(List.of(from,to),List.of()); return edge.getId();
+        owners.forEach(this::bump); entityManager.flush();
+        places.nodesSaved(List.of(from.getId(), to.getId()));
+        publish(List.of(from,to),List.of()); return edge.getId();
     }
 
     private Node findOrCreateBuilding(String code, String name) {
@@ -469,10 +522,13 @@ public class LayerWorkspaceService {
         events.publishEvent(new NodePersistedEvent(node.getId())); return node;
     }
 
-    private Snapshot snapshotOf(MapLayer layer) {
+    private Snapshot snapshotOf(MapLayer layer, Integer protocolVersion) {
+        List<PlaceView> catalogue = isV3(protocolVersion) ? placeCatalog.all() : List.of();
+        Map<Long,PlaceView> placeByNode = new HashMap<>();
+        for (PlaceView place : catalogue) place.members().forEach(member -> placeByNode.put(member.nodeId(), place));
         List<Node> layerNodes = nodes.findAllByLayerIdOrderById(layer.getId());
         List<Map<String,Object>> features = new ArrayList<>();
-        for (Node node : layerNodes) features.add(pointFeature(node,false));
+        for (Node node : layerNodes) features.add(pointFeature(node,false,placeByNode));
         List<Edge> layerEdges = edges.findAllByLayerIdOrderByEditorFeatureIdAscEditorSegmentIndexAsc(layer.getId());
         Map<UUID,List<Edge>> grouped = layerEdges.stream().collect(Collectors.groupingBy(
                 e -> Optional.ofNullable(e.getEditorFeatureId()).orElse(e.getEditorId()),LinkedHashMap::new,Collectors.toList()));
@@ -489,17 +545,36 @@ public class LayerWorkspaceService {
             if (ownerId != null && !ownerId.equals(layer.getId()) && !revisions.containsKey(ownerId))
                 revisions.put(ownerId,find(ownerId).getRevision());
         }
+        Set<UUID> visiblePlaces = new HashSet<>();
+        Set<Long> visibleNodes = new HashSet<>(ownedIds); visibleNodes.addAll(references.keySet());
+        for (Long nodeId : visibleNodes) {
+            PlaceView place = placeByNode.get(nodeId);
+            if (place != null) {
+                visiblePlaces.add(place.id());
+                if (place.buildingPlaceId() != null) visiblePlaces.add(place.buildingPlaceId());
+                place.members().stream().map(member -> member.layerId()).filter(Objects::nonNull)
+                        .filter(ownerId -> ownerId != layer.getId())
+                        .forEach(ownerId -> revisions.putIfAbsent(ownerId,find(ownerId).getRevision()));
+            }
+        }
         Map<String,Object> collection = new LinkedHashMap<>(); collection.put("type","FeatureCollection"); collection.put("features",features);
         return new Snapshot(layer.getId(),layer.getRevision(),collection,
                 images.findAllByLayerIdOrderByCreatedAtAsc(layer.getId()).stream().map(this::imageMeta).toList(),
-                2,defaultLocation(layer),revisions,references.values().stream().map(n -> pointFeature(n,true)).toList(),
-                locationList(layer));
+                isV3(protocolVersion) ? 3 : 2,defaultLocation(layer),revisions,
+                references.values().stream().map(n -> pointFeature(n,true,placeByNode)).toList(),
+                locationList(layer), catalogue.stream().filter(place -> visiblePlaces.contains(place.id())).toList());
     }
 
-    private Map<String,Object> pointFeature(Node node, boolean reference) {
+    private Map<String,Object> pointFeature(Node node, boolean reference, Map<Long,PlaceView> placeByNode) {
         Map<String,Object> meta = new LinkedHashMap<>();
         meta.put("kind", reference ? "node-reference" : "node"); meta.put("nodeId",node.getId());
         meta.put("editorId",node.getEditorId() == null ? null : node.getEditorId().toString());
+        PlaceView place = placeByNode.get(node.getId());
+        if (place != null) {
+            var member = place.members().stream().filter(candidate -> candidate.nodeId() == node.getId()).findFirst().orElseThrow();
+            meta.put("placeId", place.id().toString()); meta.put("placeRole", member.role());
+            meta.put("isPrimary", member.primary()); meta.put("placeVersion", place.version());
+        }
         if (reference) meta.put("ownerLayerId",node.getLayer() == null ? null : node.getLayer().getId());
         Map<String,Object> props = new LinkedHashMap<>();
         props.put("overlayable",meta); props.put("name",node.getName()); props.put("nodeType",node.getNodeType().name());
@@ -646,10 +721,54 @@ public class LayerWorkspaceService {
                 e.getFromNode().getLayer() == null || e.getToNode().getLayer() == null
                 || !e.getFromNode().getLayer().getId().equals(layer.getId()) || !e.getToNode().getLayer().getId().equals(layer.getId()));
     }
-    private static boolean isV2(Integer version) { return version != null && version == 2; }
+    private static boolean isV2(Integer version) { return version != null && (version == 2 || version == 3); }
+    private static boolean isV3(Integer version) { return version != null && version == 3; }
     private void requireProtocol(MapLayer layer,Integer version) {
-        if (version != null && version != 1 && version != 2) validation("지원하지 않는 protocolVersion입니다.");
+        if (version != null && version != 1 && version != 2 && version != 3) validation("지원하지 않는 protocolVersion입니다.");
         if (requiresV2(layer) && !isV2(version)) validation("이 작업 화면에는 protocolVersion=2를 지원하는 Overlayable이 필요합니다.");
+    }
+    private static boolean hasPlaceChanges(ChangeSet changes) {
+        return changes != null && changes.places() != null && !changes.places().isEmpty();
+    }
+    private static void requirePlaceProtocol(Integer version, ChangeSet changes) {
+        if (changes != null && !isV3(version)) validation("장소 관계 변경에는 protocolVersion=3이 필요합니다.");
+    }
+    private Map<Long,MapLayer> lockPlaceOwners(long id, long revision, ChangeSet changes, Map<Long,Long> references) {
+        Set<Long> ids = new TreeSet<>(); ids.add(id);
+        if (hasPlaceChanges(changes)) ids.addAll(places.affectedLayerIds(changes));
+        Map<Long,MapLayer> locked = new LinkedHashMap<>();
+        for (Long ownerId : ids) {
+            MapLayer owner = layers.findLockedById(ownerId).orElseThrow(() -> new CustomException(ErrorCode.LAYER_NOT_FOUND));
+            entityManager.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
+            Long expected = ownerId == id ? revision : references == null ? null : references.get(ownerId);
+            if (expected == null || owner.getRevision() != expected) conflict();
+            locked.put(ownerId, owner);
+        }
+        if (hasPlaceChanges(changes)) {
+            places.lockNodes(changes, Map.of());
+            if (!ids.containsAll(places.affectedLayerIds(changes))) conflict();
+        }
+        return locked;
+    }
+    private Set<Long> explicitPlaceNodeIds(ChangeSet changes) {
+        Set<Long> result = new HashSet<>();
+        if (hasPlaceChanges(changes)) for (var change : changes.places()) {
+            if (change == null) validation("장소 변경 항목은 null일 수 없습니다.");
+            if (change.id() != null) placeCatalog.find(change.id())
+                    .ifPresent(place -> place.members().forEach(member -> result.add(member.nodeId())));
+            if (change.members() != null) change.members().stream().filter(Objects::nonNull)
+                    .map(member -> member.nodeId()).filter(Objects::nonNull).forEach(result::add);
+        }
+        return result;
+    }
+    private Set<UUID> explicitPlaceEditors(ChangeSet changes) {
+        Set<UUID> result = new HashSet<>();
+        if (hasPlaceChanges(changes)) for (var change : changes.places()) {
+            if (change == null) validation("장소 변경 항목은 null일 수 없습니다.");
+            if (change.members() != null) change.members().stream().filter(Objects::nonNull)
+                    .map(member -> member.editorId()).filter(Objects::nonNull).forEach(result::add);
+        }
+        return result;
     }
     private static void conflict() { throw new CustomException(ErrorCode.LAYER_CONFLICT); }
     private static NodeLocation sharedLocation() { return new NodeLocation(null,"0",0); }

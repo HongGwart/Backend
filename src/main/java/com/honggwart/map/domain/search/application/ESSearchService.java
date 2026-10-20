@@ -4,7 +4,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.elasticsearch.client.elc.NativeQuery;
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
@@ -21,6 +23,10 @@ import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.domain.search.dto.response.NodeDetailResponse;
 import com.honggwart.map.domain.search.dto.response.NodeSuggestionResponse;
 import com.honggwart.map.domain.search.domain.NodeDocument;
+import com.honggwart.map.domain.search.domain.PlaceDocument;
+import com.honggwart.map.domain.place.application.PlaceCatalog;
+import com.honggwart.map.domain.place.domain.PlaceMember;
+import com.honggwart.map.domain.place.domain.PlaceView;
 
 /**
  * Elasticsearch 기반 자동완성 구현 (SEARCH.md §5).
@@ -37,13 +43,19 @@ public class ESSearchService implements SearchService {
     private final ElasticsearchOperations elasticsearchOperations;
     private final NodeRepository nodeRepository;
     private final FacilityRepository facilityRepository;
+    private final PlaceCatalog places;
+    private final boolean placesEnabled;
 
     public ESSearchService(ElasticsearchOperations elasticsearchOperations,
                            NodeRepository nodeRepository,
-                           FacilityRepository facilityRepository) {
+                           FacilityRepository facilityRepository,
+                           PlaceCatalog places,
+                           @Value("${app.places.enabled:false}") boolean placesEnabled) {
         this.elasticsearchOperations = elasticsearchOperations;
         this.nodeRepository = nodeRepository;
         this.facilityRepository = facilityRepository;
+        this.places = places;
+        this.placesEnabled = placesEnabled;
     }
 
     @Override
@@ -56,7 +68,7 @@ public class ESSearchService implements SearchService {
         }
         int size = Math.clamp(limit, 1, MAX_LIMIT);
 
-        NativeQuery nativeQuery = NativeQuery.builder()
+        var queryBuilder = NativeQuery.builder()
                 .withQuery(builder -> builder.bool(bool -> bool
                         // ngram_tokens는 색인 시점에 edge_ngram이 걸려 있어 평범한 match가 곧 prefix 매칭이다.
                         // 질의에까지 ngram을 적용하면 매칭이 어긋난다(§2 "edge_ngram은 색인 전용").
@@ -74,8 +86,19 @@ public class ESSearchService implements SearchService {
                                 .query(text)
                                 .boost(EXACT_TOKEN_BOOST)))
                         .minimumShouldMatch("1")))
-                .withPageable(PageRequest.of(0, size))
-                .build();
+                .withPageable(PageRequest.of(0, size));
+        if (placesEnabled) {
+            queryBuilder.withSort(sort -> sort.score(score -> score.order(co.elastic.clients.elasticsearch._types.SortOrder.Desc)))
+                    .withSort(sort -> sort.field(field -> field.field("place_id")
+                            .order(co.elastic.clients.elasticsearch._types.SortOrder.Asc)));
+            return elasticsearchOperations.search(queryBuilder.build(), PlaceDocument.class).stream()
+                    .map(hit -> hit.getContent())
+                    .map(document -> new NodeSuggestionResponse(document.getNodeId(), document.getDisplayName(),
+                            document.getNodeType(), document.getCategory(), UUID.fromString(document.getPlaceId()),
+                            document.getPlaceKind(), document.getEntranceCount()))
+                    .toList();
+        }
+        NativeQuery nativeQuery = queryBuilder.build();
 
         SearchHits<NodeDocument> hits = elasticsearchOperations.search(nativeQuery, NodeDocument.class);
 
@@ -104,12 +127,18 @@ public class ESSearchService implements SearchService {
     }
 
     private NodeDetailResponse toDetail(Node node) {
+        PlaceView place = placesEnabled ? places.forNode(node.getId()).orElse(null) : null;
         Node parent = node.getParentNode();
         NodeDetailResponse.ParentSummary parentSummary = parent == null
                 ? null
                 : new NodeDetailResponse.ParentSummary(parent.getId(), parent.getDisplayName());
 
-        List<NodeDetailResponse.EntranceSummary> entrances = nodeRepository
+        List<NodeDetailResponse.EntranceSummary> entrances = place != null
+                ? place.members().stream().filter(PlaceMember::access)
+                    .map(member -> new NodeDetailResponse.EntranceSummary(member.nodeId(), member.name(),
+                            member.primary(), member.role(), member.lat(), member.lng(), member.floor(), member.floorOrder()))
+                    .toList()
+                : nodeRepository
                 .findAllByParentNodeIdAndNodeType(node.getId(), NodeType.ENTRANCE).stream()
                 .map(entrance -> new NodeDetailResponse.EntranceSummary(
                         entrance.getId(),
@@ -120,6 +149,9 @@ public class ESSearchService implements SearchService {
         NodeDetailResponse.FacilitySummary facility = facilityRepository.findByNodeId(node.getId())
                 .map(row -> new NodeDetailResponse.FacilitySummary(row.getCategory(), row.isOnCampus()))
                 .orElse(null);
+        if (place != null) facility = places.facility(place.id())
+                .map(content -> new NodeDetailResponse.FacilitySummary(content.category(), content.onCampus()))
+                .orElse(facility);
 
         return new NodeDetailResponse(
                 node.getId(),
@@ -130,7 +162,8 @@ public class ESSearchService implements SearchService {
                 node.getRoomNumber(),
                 parentSummary,
                 entrances,
-                facility);
+                facility,
+                place == null ? null : place.id());
     }
 
     /** 색인 시 카테고리를 채우기 위한 조회 — {@code NodeIndexer}가 쓴다. */

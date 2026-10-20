@@ -55,7 +55,7 @@ class PlaceInfoApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.facilityCounts").value(nullValue()))
                 .andReturn().getResponse().getContentAsString();
         assertKeys(buildingJson, Set.of("nodeId", "code", "name", "introduction", "introductionStatus",
-                "mainEntranceText", "operatingHoursText", "facilityCounts"));
+                "mainEntranceText", "operatingHoursText", "facilityCounts", "placeId"));
 
         String placeJson = mvc.perform(get("/api/nodes/{id}/place-info", building))
                 .andExpect(status().isOk())
@@ -73,7 +73,7 @@ class PlaceInfoApiTest extends IntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         assertKeys(placeJson, Set.of("nodeId", "kind", "displayName", "building", "floor", "floorOrder",
                 "roomNumber", "introduction", "introductionSource", "introductionSourceNodeId",
-                "introductionStatus", "facility"));
+                "introductionStatus", "facility", "placeId"));
 
         String batchJson = mvc.perform(get("/api/place-infos").param("nodeIds", Long.toString(building)))
                 .andExpect(status().isOk())

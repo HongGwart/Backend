@@ -1,6 +1,7 @@
 package com.honggwart.map.domain.node.application;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -17,6 +18,7 @@ import com.honggwart.map.domain.node.domain.NodeAlias;
 import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.domain.node.domain.event.NodeDeletedEvent;
 import com.honggwart.map.domain.node.domain.event.NodePersistedEvent;
+import com.honggwart.map.domain.place.application.PlaceCommands;
 import com.honggwart.map.domain.routing.domain.event.GraphChangedEvent;
 import com.honggwart.map.global.exception.CustomException;
 import com.honggwart.map.global.exception.ErrorCode;
@@ -40,21 +42,27 @@ public class AdminNodeService {
     private final NodeRepository nodeRepository;
     private final NodeAliasRepository nodeAliasRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final PlaceCommands places;
     @PersistenceContext private EntityManager entityManager;
 
     public AdminNodeService(NodeRepository nodeRepository,
                             NodeAliasRepository nodeAliasRepository,
-                            ApplicationEventPublisher eventPublisher) {
+                            ApplicationEventPublisher eventPublisher, PlaceCommands places) {
         this.nodeRepository = nodeRepository;
         this.nodeAliasRepository = nodeAliasRepository;
         this.eventPublisher = eventPublisher;
+        this.places = places;
     }
 
     // ── Node ────────────────────────────────────────────────────────────────
 
     @Transactional
     public Node saveNode(Node node) {
+        places.validateNodeChange(node, node.getName(), node.getNodeType(), node.getParentNode(),
+                node.getFloor(), node.getFloorOrder(), node.getRoomNumber(), node.isSearchable());
         Node saved = nodeRepository.save(node);
+        entityManager.flush();
+        places.nodesSaved(List.of(saved.getId()));
         eventPublisher.publishEvent(new NodePersistedEvent(saved.getId()));
         eventPublisher.publishEvent(new GraphChangedEvent());
         return saved;
@@ -100,6 +108,8 @@ public class AdminNodeService {
                         ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + nodeId));
         entityManager.refresh(node,LockModeType.PESSIMISTIC_WRITE);
         if (node.getLayer() != null) throw new CustomException(ErrorCode.MANAGED_BY_LAYER);
+        entityManager.flush();
+        places.beforeDelete(List.of(nodeId));
         nodeRepository.delete(node);
         eventPublisher.publishEvent(new NodeDeletedEvent(nodeId));
         eventPublisher.publishEvent(new GraphChangedEvent());
@@ -114,6 +124,8 @@ public class AdminNodeService {
                         ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + nodeId));
         NodeAlias saved = nodeAliasRepository.save(
                 NodeAlias.builder().node(node).alias(alias).build());
+        entityManager.flush();
+        places.nodesSaved(List.of(nodeId));
         // 별칭이 바뀌면 토큰이 달라지므로 색인만 갱신하면 된다.
         eventPublisher.publishEvent(new NodePersistedEvent(nodeId));
         return saved;
@@ -122,6 +134,8 @@ public class AdminNodeService {
     @Transactional
     public void removeAlias(long nodeId, long aliasId) {
         nodeAliasRepository.deleteById(aliasId);
+        entityManager.flush();
+        places.nodesSaved(List.of(nodeId));
         eventPublisher.publishEvent(new NodePersistedEvent(nodeId));
     }
 }

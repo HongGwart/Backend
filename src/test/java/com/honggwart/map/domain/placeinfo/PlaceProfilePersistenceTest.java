@@ -28,7 +28,7 @@ import com.honggwart.map.global.exception.ErrorCode;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.OptimisticLockException;
 
-@Import(AdminFacilityService.class)
+@Import({AdminFacilityService.class, com.honggwart.map.domain.place.application.PlaceCommands.class, com.honggwart.map.domain.place.application.PlaceCatalog.class})
 class PlaceProfilePersistenceTest extends RepositoryTest {
     private static final LocalDateTime IMPORTED_AT = LocalDateTime.of(2026, 10, 20, 12, 0);
     private static final String SOURCE_URL = "https://www.notion.so/3fe449db63b280ffb724e45ab359476b";
@@ -105,19 +105,20 @@ class PlaceProfilePersistenceTest extends RepositoryTest {
     }
 
     @Test
-    void nodeDeletionCascadesBothKindsOfProfile() {
+    void buildingAnchorDeletionCannotCascadeItsIntroduction() {
         Node building = node("검증 건물", NodeType.SYMBOLIC);
         buildingProfiles.saveAndFlush(buildingProfile(building.getId(), "TEST"));
+        assertThatThrownBy(() -> em.createNativeQuery("DELETE FROM node WHERE id=:id")
+            .setParameter("id",building.getId()).executeUpdate()).isInstanceOf(org.hibernate.exception.ConstraintViolationException.class);
+    }
+
+    @Test
+    void unmappedLegacyFacilityDeletionRetainsItsPreMigrationContract() {
         Node poi = node("검증 시설", NodeType.POI);
-        Facility facility = facilities.saveAndFlush(Facility.builder()
-                .node(poi).category("CAFE").onCampus(true).build());
+        Facility facility = facilities.saveAndFlush(Facility.builder().node(poi).category("CAFE").onCampus(true).build());
         facilityProfiles.saveAndFlush(facilityProfile(facility.getId(), "facility:delete"));
-
-        em.createNativeQuery("DELETE FROM node WHERE id IN (:building, :poi)")
-                .setParameter("building", building.getId()).setParameter("poi", poi.getId()).executeUpdate();
+        em.createNativeQuery("DELETE FROM node WHERE id=:id").setParameter("id",poi.getId()).executeUpdate();
         em.clear();
-
-        assertThat(buildingProfiles.findById(building.getId())).isEmpty();
         assertThat(facilities.findById(facility.getId())).isEmpty();
         assertThat(facilityProfiles.findById(facility.getId())).isEmpty();
     }

@@ -66,7 +66,7 @@ public final class Dijkstra {
         Map<State, Step> previous = new HashMap<>();
         PriorityQueue<QueueEntry> queue = new PriorityQueue<>();
 
-        for (Long source : sources) {
+        for (Long source : sources.stream().distinct().sorted().toList()) {
             // 그래프에 없는 노드(SYMBOLIC 등)는 출발점이 될 수 없다.
             if (!graph.contains(source)) {
                 continue;
@@ -145,7 +145,12 @@ public final class Dijkstra {
     private record QueueEntry(double cost, State state) implements Comparable<QueueEntry> {
         @Override
         public int compareTo(QueueEntry other) {
-            return Double.compare(cost, other.cost);
+            int compared = Double.compare(cost, other.cost);
+            if (compared != 0) return compared;
+            compared = Long.compare(state.nodeId(), other.state.nodeId());
+            if (compared != 0) return compared;
+            return java.util.Comparator.nullsFirst(Long::compareTo)
+                    .compare(state.elevatorEdgeId(), other.state.elevatorEdgeId());
         }
     }
 }
