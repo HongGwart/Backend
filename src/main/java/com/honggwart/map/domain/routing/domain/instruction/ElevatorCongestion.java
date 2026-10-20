@@ -1,61 +1,78 @@
 package com.honggwart.map.domain.routing.domain.instruction;
 
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
+import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 import com.honggwart.map.domain.graph.domain.EdgeType;
+import com.honggwart.map.domain.routing.domain.TravelTimePolicy;
+import com.honggwart.map.domain.routing.domain.graph.GraphSnapshot;
+import com.honggwart.map.domain.routing.domain.graph.Traversal;
 
-/**
- * 엘리베이터 혼잡 판정 (API.md §2).
- *
- * <p>실시간 데이터가 아니라 시간표 규칙이다. 수업이 정각에 시작하므로 평일 9시~18시의 각 정각
- * 10분 전부터 정각 직전까지({@code [HH:50, HH+1:00)}, 8:50~9:00 … 17:50~18:00)를 혼잡으로 본다.
- *
- * <p>판정은 요청 시각이 아니라 <b>그 엘리베이터에 도착할 예상 시각</b>으로 한다. 8:45에 출발해도
- * 엘리베이터까지 7분을 걸으면 8:52에 도착해 혼잡 시간에 걸리기 때문이다. 경로 탐색에는 반영하지
- * 않고 안내 정보로만 쓴다.
- */
+/** 선택된 경로의 안내용 혼잡 정보. 탐색 비용이나 이동 시간에는 영향을 주지 않는다. */
 public final class ElevatorCongestion {
 
-    /** 혼잡 시간대가 시작하는 분. 이 분부터 다음 정각 직전까지가 혼잡이다. */
-    private static final int CONGESTION_START_MINUTE = 50;
+    private static final ZoneId CAMPUS_ZONE = ZoneId.of("Asia/Seoul");
 
-    /** 혼잡 구간이 들어 있는 시(hour)의 범위. 8시대(8:50~9:00)부터 17시대(17:50~18:00)까지다. */
-    private static final int FIRST_HOUR = 8;
-    private static final int LAST_HOUR = 17;
+    private ElevatorCongestion() {}
 
-    private ElevatorCongestion() {
-    }
-
+    /** 서울 현지 시각의 월~금 [08:50,09:00) ... [17:50,18:00). 공휴일은 따로 제외하지 않는다. */
     public static boolean isCongestedAt(LocalDateTime time) {
         DayOfWeek day = time.getDayOfWeek();
-        if (day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY) {
-            return false;
-        }
-        int hour = time.getHour();
-        return hour >= FIRST_HOUR && hour <= LAST_HOUR && time.getMinute() >= CONGESTION_START_MINUTE;
+        return day != DayOfWeek.SATURDAY && day != DayOfWeek.SUNDAY
+                && time.getHour() >= 8 && time.getHour() <= 17 && time.getMinute() >= 50;
     }
 
     /**
-     * 엘리베이터 FLOOR_CHANGE step의 {@code meta.congested}를 채운다.
-     *
-     * <p>도착 예상 시각은 출발 시각에 그 step 앞 step들의 {@code durationSeconds} 합을 더한 값이다.
-     * step은 경로를 빈틈없이 나누므로 이 합이 출발지에서 엘리베이터까지의 보행 시간이다.
+     * 실제 탑승 시작마다 판정한다. 같은 탑승의 층별 간선은 한 번만 평가한다.
+     * 이전 보행·계단·엘리베이터 시간을 반올림 전에 누적하므로 안내 단계 분할에 영향을 받지 않는다.
+     * 현재 탑승의 대기·문 개폐·이동 시간은 도착 시각에 더하지 않는다.
      */
-    public static List<RouteStep> mark(List<RouteStep> steps, LocalDateTime departure) {
-        List<RouteStep> marked = new ArrayList<>(steps.size());
-        long elapsedSeconds = 0;
-        for (RouteStep step : steps) {
-            RouteStep.FloorChangeMeta meta = step.meta();
-            if (step.type() == StepType.FLOOR_CHANGE && meta != null && meta.transport() == EdgeType.ELEVATOR) {
-                boolean congested = isCongestedAt(departure.plusSeconds(elapsedSeconds));
-                step = step.withMeta(meta.withCongested(congested));
+    public static Assessment assess(GraphSnapshot graph, List<Long> nodePath, List<Long> edgePath,
+                                     Instant departure) {
+        Map<Integer, Boolean> boardings = new HashMap<>();
+        double elapsedSeconds = 0;
+        Traversal previous = null;
+        for (int i = 0; i < edgePath.size(); i++) {
+            Traversal current = Traversal.of(graph, graph.edge(edgePath.get(i)),
+                    nodePath.get(i), nodePath.get(i + 1));
+            if (current.edge().edgeType() == EdgeType.ELEVATOR
+                    && (previous == null || !previous.sameTransportRun(current))) {
+                LocalDateTime arrival = departure.plusNanos(Math.round(elapsedSeconds * 1_000_000_000d))
+                        .atZone(CAMPUS_ZONE).toLocalDateTime();
+                boardings.put(i, isCongestedAt(arrival));
             }
-            marked.add(step);
-            elapsedSeconds += step.durationSeconds();
+            elapsedSeconds += TravelTimePolicy.seconds(previous, current);
+            previous = current;
         }
-        return List.copyOf(marked);
+        return new Assessment(boardings);
+    }
+
+    /** 키는 탑승 시작의 경로 노드 인덱스. FLOOR_CHANGE가 생략되는 구간도 요약 판정에는 포함한다. */
+    public record Assessment(Map<Integer, Boolean> boardings) {
+        public Assessment {
+            boardings = Map.copyOf(boardings);
+        }
+
+        public boolean anyCongested() {
+            return boardings.containsValue(true);
+        }
+
+        public List<RouteStep> mark(List<RouteStep> steps) {
+            return steps.stream().map(step -> {
+                if (step.type() != StepType.FLOOR_CHANGE || step.meta() == null
+                        || step.meta().transport() != EdgeType.ELEVATOR) {
+                    return step;
+                }
+                boolean congested = Objects.requireNonNull(boardings.get(step.polylineRange().start()),
+                        "Elevator step must start at a boarding in the selected path");
+                return step.withMeta(step.meta().withCongested(congested));
+            }).toList();
+        }
     }
 }

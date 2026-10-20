@@ -1,12 +1,15 @@
 package com.honggwart.map.domain.routing.application;
 
 import java.time.Clock;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,11 +20,15 @@ import com.honggwart.map.domain.node.domain.Node;
 import com.honggwart.map.domain.node.dao.NodeRepository;
 import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.domain.routing.domain.RouteResult;
+import com.honggwart.map.domain.routing.domain.EndpointReference;
+import com.honggwart.map.domain.routing.domain.RouteQueryResult;
+import com.honggwart.map.domain.routing.domain.TravelTimePolicy;
 import com.honggwart.map.domain.routing.domain.RoutingMode;
 import com.honggwart.map.domain.routing.domain.algorithm.Dijkstra;
 import com.honggwart.map.domain.routing.domain.graph.EdgeRef;
 import com.honggwart.map.domain.routing.domain.graph.GraphNode;
 import com.honggwart.map.domain.routing.domain.graph.GraphSnapshot;
+import com.honggwart.map.domain.routing.domain.graph.GraphPlace;
 import com.honggwart.map.domain.routing.domain.instruction.ElevatorCongestion;
 import com.honggwart.map.domain.routing.domain.instruction.RouteStep;
 import com.honggwart.map.domain.routing.domain.instruction.StepExtractor;
@@ -37,16 +44,30 @@ import com.honggwart.map.domain.routing.domain.instruction.StepType;
 @Service
 public class RouteService {
 
-    /** 평균 보행 속도 (API.md §2). */
-    private static final double WALKING_SPEED_MPS = 1.2;
-
     private final GraphRegistry graphRegistry;
     private final NodeRepository nodeRepository;
+    private final boolean placesEnabled;
     private final Clock clock;
 
+    public RouteService(GraphRegistry graphRegistry, NodeRepository nodeRepository) {
+        this(graphRegistry, nodeRepository, false);
+    }
+
+    public RouteService(GraphRegistry graphRegistry, NodeRepository nodeRepository,
+                        boolean placesEnabled) {
+        this(graphRegistry, nodeRepository, placesEnabled, Clock.systemUTC());
+    }
+
     public RouteService(GraphRegistry graphRegistry, NodeRepository nodeRepository, Clock clock) {
+        this(graphRegistry, nodeRepository, false, clock);
+    }
+
+    @Autowired
+    public RouteService(GraphRegistry graphRegistry, NodeRepository nodeRepository,
+                        @Value("${app.places.enabled:false}") boolean placesEnabled, Clock clock) {
         this.graphRegistry = graphRegistry;
         this.nodeRepository = nodeRepository;
+        this.placesEnabled = placesEnabled;
         this.clock = clock;
     }
 
@@ -58,13 +79,89 @@ public class RouteService {
      */
     @Transactional(readOnly = true)
     public List<RouteResult> route(long fromNodeId, long toNodeId, Set<RoutingMode> modes) {
+        Instant departure = clock.instant();
+        if (placesEnabled) {
+            RouteQueryResult result = route(EndpointReference.node(fromNodeId), EndpointReference.node(toNodeId),
+                    modes, departure);
+            return result instanceof RouteQueryResult.RoutesFound found ? found.routes() : List.of();
+        }
+        return routeLegacy(fromNodeId, toNodeId, modes, departure);
+    }
+
+    private List<RouteResult> routeLegacy(long fromNodeId, long toNodeId, Set<RoutingMode> modes,
+                                          Instant departure) {
         // [모드 무관 — 1회만 수행]
         Endpoints from = resolveEndpoints(fromNodeId);
         Endpoints to = resolveEndpoints(toNodeId);
-        // 엘리베이터 혼잡 판정의 출발 시각. 모든 모드가 같은 기준을 쓴다.
-        LocalDateTime departure = LocalDateTime.now(clock);
 
         GraphSnapshot graph = graphRegistry.snapshot();
+        return search(graph, from, to, modes, departure);
+    }
+
+    /** Both identity resolution and graph traversal use one captured snapshot. */
+    public RouteQueryResult route(EndpointReference fromReference, EndpointReference toReference,
+                                  Set<RoutingMode> modes) {
+        return route(fromReference, toReference, modes, clock.instant());
+    }
+
+    private RouteQueryResult route(EndpointReference fromReference, EndpointReference toReference,
+                                   Set<RoutingMode> modes, Instant departure) {
+        if (!placesEnabled) {
+            if (fromReference.placeId() != null || toReference.placeId() != null) {
+                throw new CustomException(ErrorCode.INVALID_PARAMETER, "장소 기반 길찾기가 아직 활성화되지 않았습니다.");
+            }
+            return routesFound(routeLegacy(fromReference.nodeId(), toReference.nodeId(), modes, departure));
+        }
+        GraphSnapshot graph = graphRegistry.snapshot();
+        if (!graph.placeAware()) throw new IllegalStateException("Place routing snapshot has not been loaded");
+        ResolvedIdentity from = resolveIdentity(graph, fromReference);
+        ResolvedIdentity to = resolveIdentity(graph, toReference);
+        if (from.identity().equals(to.identity())) return new RouteQueryResult.SamePlace();
+        return routesFound(search(graph, accessPoints(graph, from), accessPoints(graph, to), modes, departure));
+    }
+
+    private RouteQueryResult.RoutesFound routesFound(List<RouteResult> results) {
+        if (results.isEmpty()) throw new CustomException(ErrorCode.ROUTE_NOT_FOUND);
+        return new RouteQueryResult.RoutesFound(results);
+    }
+
+    private ResolvedIdentity resolveIdentity(GraphSnapshot graph, EndpointReference reference) {
+        GraphPlace place;
+        GraphNode requested = null;
+        if (reference.nodeId() != null) {
+            requested = graph.node(reference.nodeId());
+            if (requested == null) throw new CustomException(ErrorCode.NODE_NOT_FOUND);
+            place = graph.placeForNode(reference.nodeId());
+        } else {
+            place = graph.place(reference.placeId());
+            if (place == null) throw new CustomException(ErrorCode.PLACE_NOT_FOUND);
+        }
+        if (place != null && !"ACTIVE".equals(place.status())) {
+            throw new CustomException(ErrorCode.PLACE_INACTIVE);
+        }
+        Object identity = place == null ? reference.nodeId() : place.id();
+        return new ResolvedIdentity(reference.nodeId(), requested, place, identity);
+    }
+
+    private Endpoints accessPoints(GraphSnapshot graph, ResolvedIdentity endpoint) {
+        GraphPlace place = endpoint.place();
+        if (place == null) {
+            GraphNode node = endpoint.requested();
+            List<Long> access = graph.contains(node.id()) ? List.of(node.id()) : List.of();
+            return new Endpoints(endpoint.nodeId(), null, access, false, label(node), node.lat(), node.lng());
+        }
+        // A place's fixed display point is independent of the best entrance selected by each mode.
+        GraphNode display = endpoint.requested();
+        if (display == null || display.nodeType() == NodeType.SYMBOLIC) {
+            display = place.displayNodeId() == null ? null : graph.node(place.displayNodeId());
+        }
+        return new Endpoints(endpoint.nodeId(), place.id(), place.accessNodeIds(),
+                place.accessNodeIds().size() > 1, place.displayName(),
+                display == null ? null : display.lat(), display == null ? null : display.lng());
+    }
+
+    private List<RouteResult> search(GraphSnapshot graph, Endpoints from, Endpoints to, Set<RoutingMode> modes,
+                                     Instant departure) {
         List<RouteResult> results = new ArrayList<>();
 
         // [모드별 반복] 선언 순서를 그대로 돌아 순서 고정을 보장한다.
@@ -93,7 +190,7 @@ public class RouteService {
                         ErrorCode.NODE_NOT_FOUND, "노드를 찾을 수 없습니다: " + nodeId));
 
         if (node.getNodeType() != NodeType.SYMBOLIC) {
-            return new Endpoints(nodeId, List.of(nodeId), false);
+            return legacyEndpoints(nodeId, List.of(nodeId), false);
         }
 
         List<Long> entrances = nodeRepository.findEntranceDescendants(nodeId).stream()
@@ -101,17 +198,21 @@ public class RouteService {
                 .toList();
         boolean multiEntrance = entrances.size() >= 2;
         if (!entrances.isEmpty()) {
-            return new Endpoints(nodeId, entrances, multiEntrance);
+            return legacyEndpoints(nodeId, entrances, multiEntrance);
         }
 
         List<Long> fallback = nodeRepository.findNonSymbolicDescendants(nodeId).stream()
                 .map(Node::getId)
                 .toList();
-        return new Endpoints(nodeId, fallback, false);
+        return legacyEndpoints(nodeId, fallback, false);
     }
 
-    private RouteResult assemble(GraphSnapshot graph, RoutingMode mode, Dijkstra.Result result,
-                                 Endpoints from, Endpoints to, LocalDateTime departure) {
+    private Endpoints legacyEndpoints(long nodeId, List<Long> candidates, boolean multiEntrance) {
+        return new Endpoints(nodeId, null, candidates, multiEntrance, null, null, null);
+    }
+
+    private RouteResult assemble(GraphSnapshot graph, RoutingMode mode,
+                                 Dijkstra.Result result, Endpoints from, Endpoints to, Instant departure) {
         List<Long> nodePath = result.nodePath();
         List<Long> edgePath = result.edgePath();
 
@@ -123,13 +224,15 @@ public class RouteService {
                     node.lat(), node.lng(), node.floor(), node.floorOrder(), indoorFlags.get(i)));
         }
 
-        List<RouteStep> steps = ElevatorCongestion.mark(
-                StepExtractor.extract(graph, nodePath, edgePath), departure);
+        ElevatorCongestion.Assessment congestion = ElevatorCongestion.assess(graph, nodePath, edgePath, departure);
+        List<RouteStep> steps = congestion.mark(StepExtractor.extract(graph, nodePath, edgePath));
         List<EdgeRef> edges = edgePath.stream().map(graph::edge).toList();
 
         return new RouteResult(
                 mode,
-                summarize(edges, steps, polyline),
+                summarize(edges, steps, polyline,
+                        TravelTimePolicy.seconds(graph, nodePath, edgePath, 0, edgePath.size()),
+                        congestion.anyCongested()),
                 endpoint(graph, from, result.usedSource()),
                 endpoint(graph, to, result.usedTarget()),
                 List.copyOf(polyline),
@@ -137,20 +240,20 @@ public class RouteService {
     }
 
     private RouteResult.Summary summarize(List<EdgeRef> edges, List<RouteStep> steps,
-                                          List<RouteResult.PolylinePoint> polyline) {
-        // 사용자에게 보이는 거리는 raw weight 합이다. 모드 배수는 탐색에만 쓴다.
-        double distance = edges.stream().mapToDouble(EdgeRef::weight).sum();
-        double indoorDistance = edges.stream().filter(EdgeRef::indoor).mapToDouble(EdgeRef::weight).sum();
-        int indoorPercent = distance == 0 ? 0 : (int) Math.round(indoorDistance * 100 / distance);
+                                          List<RouteResult.PolylinePoint> polyline, double durationSeconds,
+                                          boolean elevatorCongested) {
+        // 엘리베이터 비용은 보행 거리에서 제외하되 예상 시간에는 유지한다. 모드 배수는 탐색에만 쓴다.
+        double distance = edges.stream().mapToDouble(EdgeRef::walkingDistanceMeters).sum();
+        double indoorDistance = edges.stream().filter(EdgeRef::indoor)
+                .mapToDouble(EdgeRef::walkingDistanceMeters).sum();
+        int indoorPercent = distance == 0 ? 0 : (int) Math.round(indoorDistance / distance * 100);
         int floorChanges = (int) steps.stream()
                 .filter(step -> step.type() == StepType.FLOOR_CHANGE)
                 .count();
-        boolean elevatorCongested = steps.stream()
-                .anyMatch(step -> step.meta() != null && step.meta().congested());
 
         return new RouteResult.Summary(
                 distance,
-                Math.round(distance / WALKING_SPEED_MPS),
+                Math.round(durationSeconds),
                 floorChanges,
                 indoorPercent,
                 elevatorCongested,
@@ -194,6 +297,12 @@ public class RouteService {
 
     private RouteResult.Endpoint endpoint(GraphSnapshot graph, Endpoints endpoints, long usedNodeId) {
         GraphNode used = graph.node(usedNodeId);
+        if (placesEnabled) {
+            String entranceName = endpoints.placeId() != null || used.nodeType() == NodeType.ENTRANCE
+                    ? label(used) : null;
+            return new RouteResult.Endpoint(endpoints.nodeId(), endpoints.placeId(), endpoints.name(),
+                    endpoints.lat(), endpoints.lng(), usedNodeId, entranceName, endpoints.multiEntrance());
+        }
         // 출입구가 아니면 entranceName은 null이다(API.md §2).
         String entranceName = used != null && used.nodeType() == NodeType.ENTRANCE ? used.name() : null;
 
@@ -206,6 +315,7 @@ public class RouteService {
         }
         return new RouteResult.Endpoint(
                 endpoints.nodeId(),
+                null,
                 searched == null ? null : label(searched),
                 searched == null ? 0.0 : searched.lat(),
                 searched == null ? 0.0 : searched.lng(),
@@ -217,7 +327,10 @@ public class RouteService {
         return node.displayName() != null ? node.displayName() : node.name();
     }
 
-    /** 한 끝점의 탐색 후보 집합. 모드와 무관하므로 요청당 한 번만 만든다. */
-    private record Endpoints(long nodeId, List<Long> candidates, boolean multiEntrance) {
+    /** Place identity is resolved before any candidate collection or graph search. */
+    private record ResolvedIdentity(Long nodeId, GraphNode requested, GraphPlace place, Object identity) {}
+
+    private record Endpoints(Long nodeId, UUID placeId, List<Long> candidates, boolean multiEntrance,
+                             String name, Double lat, Double lng) {
     }
 }

@@ -5,11 +5,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
 import org.springframework.data.elasticsearch.core.IndexOperations;
 
 import com.honggwart.map.domain.search.domain.NodeDocument;
 import com.honggwart.map.domain.search.application.NodeIndexer;
+import com.honggwart.map.domain.search.application.PlaceIndexSync;
 
 /**
  * ES 인덱스 부트스트랩 (SEARCH.md §2).
@@ -29,15 +31,36 @@ public class ElasticsearchConfig implements ApplicationRunner {
 
     private final ElasticsearchOperations elasticsearchOperations;
     private final NodeIndexer nodeIndexer;
+    private final PlaceIndexSync placeIndex;
+    private final boolean placesEnabled;
 
-    public ElasticsearchConfig(ElasticsearchOperations elasticsearchOperations, NodeIndexer nodeIndexer) {
+    public ElasticsearchConfig(ElasticsearchOperations elasticsearchOperations, NodeIndexer nodeIndexer,
+                               PlaceIndexSync placeIndex,
+                               @Value("${app.places.enabled:false}") boolean placesEnabled) {
         this.elasticsearchOperations = elasticsearchOperations;
         this.nodeIndexer = nodeIndexer;
+        this.placeIndex = placeIndex;
+        this.placesEnabled = placesEnabled;
     }
 
     @Override
     public void run(ApplicationArguments args) {
         createIndexIfAbsent();
+        if (placesEnabled) {
+            // Unmapped nodes remain searchable through the legacy index. Its
+            // initialization cannot be skipped or hidden by a usable place alias.
+            int nodes = nodeIndexer.reindexLegacyNodes();
+            log.info("Elasticsearch 미매핑 검색용 노드 색인을 동기화했습니다: {}건", nodes);
+            try {
+                int places = placeIndex.rebuild();
+                log.info("Elasticsearch 장소 색인을 DB 기준으로 동기화했습니다: {}건", places);
+            }
+            catch (RuntimeException failure) {
+                if (!placeIndex.available()) throw failure;
+                log.warn("Place rebuild failed; serving previous alias while the durable retry queue recovers it.");
+            }
+            return;
+        }
         reconcileIndexWithDatabase();
     }
 

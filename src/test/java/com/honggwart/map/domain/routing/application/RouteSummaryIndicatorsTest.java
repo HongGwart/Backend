@@ -1,119 +1,243 @@
 package com.honggwart.map.domain.routing.application;
 
+import static com.honggwart.map.helper.GraphFixtures.edge;
+import static com.honggwart.map.helper.GraphFixtures.node;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
-import com.honggwart.map.domain.graph.dao.EdgeRepository;
-import com.honggwart.map.domain.graph.domain.Edge;
 import com.honggwart.map.domain.graph.domain.EdgeType;
 import com.honggwart.map.domain.node.dao.NodeRepository;
 import com.honggwart.map.domain.node.domain.Node;
-import com.honggwart.map.domain.node.domain.NodeType;
 import com.honggwart.map.domain.routing.domain.RouteResult;
 import com.honggwart.map.domain.routing.domain.RoutingMode;
+import com.honggwart.map.domain.routing.domain.graph.EdgeRef;
+import com.honggwart.map.domain.routing.domain.graph.GraphNode;
+import com.honggwart.map.domain.routing.domain.graph.GraphSnapshot;
 import com.honggwart.map.domain.routing.domain.instruction.RouteStep;
 import com.honggwart.map.domain.routing.domain.instruction.StepType;
 
-/**
- * 경로 요약의 실내 비율과 엘리베이터 혼잡 표시 (API.md §2).
- *
- * <p>그래프: 1 →(실외 420m)→ 2 →(실내 엘리베이터 30m, 1층 → 3층)→ 3.
- * 엘리베이터까지 420m는 350초라, 8:45에 출발하면 8:50:50에 도착한다.
- */
+/** 실제 경로를 유지하며 붙이는 실내 보행 비율과 예상 도착 시각 기준 혼잡 정보. */
 class RouteSummaryIndicatorsTest {
-
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    private static final LocalDateTime QUIET = LocalDateTime.of(2026, 10, 5, 10, 20);
+    private static final LocalDateTime BEFORE_BUSY = LocalDateTime.of(2026, 10, 5, 8, 45);
 
-    private final NodeRepository nodes = mock(NodeRepository.class);
-    private GraphRegistry registry;
+    private final NodeRepository repository = mock(NodeRepository.class);
+    private final GraphRegistry registry = mock(GraphRegistry.class);
 
     @BeforeEach
     void setUp() {
-        Node outside = Node.builder().id(1L).nodeType(NodeType.WAYPOINT).floor(1).lat(37.550).lng(126.920).build();
-        Node lobby = Node.builder().id(2L).nodeType(NodeType.WAYPOINT).floor(1).lat(37.554).lng(126.920).build();
-        Node upstairs = Node.builder().id(3L).nodeType(NodeType.WAYPOINT).floor(3).lat(37.554).lng(126.920).build();
-        Edge walk = Edge.builder().id(10L).fromNode(outside).toNode(lobby).weight(420)
-                .edgeType(EdgeType.OUTDOOR_PATH).indoor(false).bidirectional(true).build();
-        Edge elevator = Edge.builder().id(11L).fromNode(lobby).toNode(upstairs).weight(30)
-                .edgeType(EdgeType.ELEVATOR).indoor(true).bidirectional(true).build();
-
-        EdgeRepository edges = mock(EdgeRepository.class);
-        when(nodes.findAllTraversable()).thenReturn(List.of(outside, lobby, upstairs));
-        when(nodes.findAllByNodeType(NodeType.SYMBOLIC)).thenReturn(List.of());
-        when(edges.findAllWithNodes()).thenReturn(List.of(walk, elevator));
-        when(nodes.findById(1L)).thenReturn(Optional.of(outside));
-        when(nodes.findById(3L)).thenReturn(Optional.of(upstairs));
-
-        registry = new GraphRegistry(new GraphLoader(nodes, edges));
-        registry.reload();
+        // 420m / 1.2m/s = 350초. 08:45 요청은 첫 엘리베이터에 08:50:50 도착한다.
+        graph(List.of(point(1, 1), point(2, 1), point(3, 3)), List.of(
+                edge(10, 1, 2, 420, EdgeType.OUTDOOR_PATH, false),
+                edge(11, 2, 3, 30, EdgeType.ELEVATOR, true)));
     }
 
     @Test
-    @DisplayName("실내 비율은 전체 거리 중 실내 간선 거리를 반올림한 정수다 (30 / 450 = 6.67% → 7)")
-    void indoorPercentIsRoundedShareOfIndoorDistance() {
-        RouteResult route = route(1, 3, LocalDateTime.of(2026, 10, 5, 10, 20));
+    void elevatorWeightDoesNotIncreaseIndoorWalkingPercentOrDistance() {
+        RouteResult route = route(1, 3, QUIET);
 
-        assertThat(route.summary().distanceMeters()).isEqualTo(450.0);
-        assertThat(route.summary().indoorPercent()).isEqualTo(7);
+        assertThat(route.summary().distanceMeters()).isEqualTo(420.0);
+        assertThat(route.summary().durationSeconds()).isEqualTo(398);
+        assertThat(route.summary().indoorPercent()).isZero();
     }
 
     @Test
-    @DisplayName("출발지 = 목적지면 거리가 0이므로 실내 비율도 0이다")
-    void indoorPercentIsZeroWhenThereIsNoDistance() {
-        RouteResult route = route(1, 1, LocalDateTime.of(2026, 10, 5, 8, 55));
+    void indoorPercentIncludesStairsAndRoundsTheWalkingShare() {
+        graph(List.of(point(1, 1), point(2, 1), point(3, 2), point(4, 2), point(5, 3)), List.of(
+                edge(10, 1, 2, 50, EdgeType.CORRIDOR, true),
+                edge(11, 2, 3, 17, EdgeType.STAIR, true),
+                edge(12, 3, 4, 133, EdgeType.OUTDOOR_PATH, false),
+                edge(13, 4, 5, 999, EdgeType.ELEVATOR, true)));
 
+        RouteResult route = route(1, 5, QUIET);
+
+        assertThat(route.summary().distanceMeters()).isEqualTo(200.0);
+        assertThat(route.summary().indoorPercent()).isEqualTo(34); // 67 / 200 = 33.5%
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,100", "false,0"})
+    void whollyIndoorOrOutdoorWalkHasAnExactPercentage(boolean indoor, int expected) {
+        graph(List.of(point(1, 1), point(2, 1)), List.of(
+                edge(10, 1, 2, 12, EdgeType.CORRIDOR, indoor)));
+
+        RouteResult route = route(1, 2, QUIET);
+
+        assertThat(route.summary().indoorPercent()).isEqualTo(expected);
+        assertThat(route.summary().elevatorCongested()).isFalse();
+    }
+
+    @Test
+    void legacyZeroLengthPathHasZeroPercentAndNoCongestion() {
+        RouteResult route = route(1, 1, BEFORE_BUSY);
+
+        assertThat(route.summary().distanceMeters()).isZero();
         assertThat(route.summary().indoorPercent()).isZero();
         assertThat(route.summary().elevatorCongested()).isFalse();
     }
 
     @Test
-    @DisplayName("엘리베이터 도착 예상 시각이 혼잡 시간대면 요약과 step에 모두 표시한다")
-    void marksCongestionWhenArrivingInWindow() {
-        // 8:45 요청이지만 엘리베이터에는 8:50:50에 도착한다.
-        RouteResult route = route(1, 3, LocalDateTime.of(2026, 10, 5, 8, 45));
+    void zeroWalkingDistanceElevatorStillHasTravelTimeAndCongestion() {
+        RouteResult route = route(2, 3, BEFORE_BUSY.withMinute(55));
+
+        assertThat(route.summary().distanceMeters()).isZero();
+        assertThat(route.summary().durationSeconds()).isEqualTo(48);
+        assertThat(route.summary().indoorPercent()).isZero();
+        assertThat(route.summary().elevatorCongested()).isTrue();
+        assertThat(elevatorSteps(route)).hasSize(1);
+        assertThat(elevatorSteps(route).getFirst().meta().congested()).isTrue();
+    }
+
+    @Test
+    void actualElevatorBoardingContributesToSummaryWithoutAFloorChangeStep() {
+        graph(List.of(point(1, 1), point(2, 1)), List.of(
+                edge(10, 1, 2, 30, EdgeType.ELEVATOR, true)));
+
+        RouteResult route = route(1, 2, BEFORE_BUSY.withMinute(55));
 
         assertThat(route.summary().elevatorCongested()).isTrue();
-        assertThat(elevatorStep(route).meta().congested()).isTrue();
+        assertThat(route.summary().indoorPercent()).isZero();
+        assertThat(route.summary().durationSeconds()).isEqualTo(40);
+        assertThat(route.summary().floorChanges()).isZero();
+        assertThat(elevatorSteps(route)).isEmpty();
     }
 
     @Test
-    @DisplayName("혼잡 시간대가 아니면 표시하지 않는다")
-    void noCongestionOutsideWindow() {
-        RouteResult route = route(1, 3, LocalDateTime.of(2026, 10, 5, 10, 20));
+    void marksCongestionWhenArrivingInWindow() {
+        RouteResult route = route(1, 3, BEFORE_BUSY);
 
-        assertThat(route.summary().elevatorCongested()).isFalse();
-        assertThat(elevatorStep(route).meta().congested()).isFalse();
+        assertThat(route.summary().elevatorCongested()).isTrue();
+        assertThat(elevatorSteps(route).getFirst().meta().congested()).isTrue();
     }
 
     @Test
-    @DisplayName("주말에는 같은 시각이어도 혼잡으로 보지 않는다")
-    void noCongestionOnWeekend() {
-        RouteResult route = route(1, 3, LocalDateTime.of(2026, 10, 3, 8, 45));
+    void requestDuringCongestionCanArriveAfterTheWindow() {
+        RouteResult route = route(1, 3, BEFORE_BUSY.withMinute(55));
 
-        assertThat(route.summary().elevatorCongested()).isFalse();
+        assertThat(route.summary().elevatorCongested()).isFalse(); // 도착 09:00:50
+        assertThat(elevatorSteps(route).getFirst().meta().congested()).isFalse();
+    }
+
+    @Test
+    void noCongestionOutsideWindowOrOnWeekend() {
+        assertThat(route(1, 3, QUIET).summary().elevatorCongested()).isFalse();
+        assertThat(route(1, 3, BEFORE_BUSY.withDayOfMonth(3)).summary().elevatorCongested()).isFalse();
+    }
+
+    @Test
+    void seoulTimeIsUsedEvenWhenTheClockZoneIsUtc() {
+        Clock utc = Clock.fixed(BEFORE_BUSY.atZone(SEOUL).toInstant(), ZoneOffset.UTC);
+        RouteResult route = new RouteService(registry, repository, utc)
+                .route(1, 3, Set.of(RoutingMode.SHORTEST)).getFirst();
+
+        assertThat(route.summary().elevatorCongested()).isTrue();
+    }
+
+    @Test
+    void laterBoardingIncludesEarlierWalkingStairsAndElevatorWaitAndRide() {
+        graph(List.of(point(1, 1), point(2, 1), point(3, 2), point(4, 3),
+                point(5, 3), point(6, 4)), List.of(
+                edge(10, 1, 2, 1.2, EdgeType.CORRIDOR, true),
+                edge(11, 2, 3, 1, EdgeType.STAIR, true),
+                edge(12, 3, 4, 1, EdgeType.ELEVATOR, true),
+                edge(13, 4, 5, 1.2, EdgeType.CORRIDOR, true),
+                edge(14, 5, 6, 1, EdgeType.ELEVATOR, true)));
+
+        RouteResult route = route(1, 6, BEFORE_BUSY.withMinute(49));
+
+        // 첫 탑승 08:49:17, 44초 탑승 + 1초 보행 후 두 번째 탑승은 08:50:02다.
+        assertThat(elevatorSteps(route)).extracting(step -> step.meta().congested())
+                .containsExactly(false, true);
+        assertThat(route.summary().elevatorCongested()).isTrue();
+        assertThat(route.summary().durationSeconds()).isEqualTo(106);
+        assertThat(route.steps()).filteredOn(step -> step.meta() != null
+                        && step.meta().transport() == EdgeType.STAIR)
+                .allSatisfy(step -> assertThat(step.meta().congested()).isNull());
+    }
+
+    @Test
+    void allModesShareOneCapturedRequestTime() {
+        Clock clock = mock(Clock.class);
+        when(clock.getZone()).thenReturn(SEOUL);
+        when(clock.instant()).thenReturn(
+                BEFORE_BUSY.withMinute(44).atZone(SEOUL).toInstant(),
+                BEFORE_BUSY.atZone(SEOUL).toInstant());
+
+        List<RouteResult> routes = new RouteService(registry, repository, clock).route(1, 3, Set.of());
+
+        assertThat(routes).extracting(RouteResult::mode).containsExactly(
+                RoutingMode.SHORTEST, RoutingMode.INDOOR_PREFERRED, RoutingMode.STAIR_AVOIDANCE);
+        assertThat(routes).allSatisfy(route -> {
+            assertThat(route.summary().elevatorCongested()).isFalse(); // 모두 도착 08:49:50
+            assertThat(elevatorSteps(route).getFirst().meta().congested()).isFalse();
+        });
+        verify(clock, times(1)).instant();
+    }
+
+    @Test
+    void congestionChangesOnlyIndicatorsAndNeverSelectedRouteOrExistingMetrics() {
+        graph(List.of(point(1, 1), point(2, 1), point(3, 3), point(4, 1)), List.of(
+                edge(10, 1, 2, 420, EdgeType.OUTDOOR_PATH, false),
+                edge(11, 2, 3, 30, EdgeType.ELEVATOR, true),
+                edge(12, 1, 4, 600, EdgeType.OUTDOOR_PATH, false),
+                edge(13, 4, 3, 30, EdgeType.STAIR, true)));
+        List<RouteResult> quiet = new RouteService(registry, repository, clock(QUIET)).route(1, 3, Set.of());
+        List<RouteResult> busy = new RouteService(registry, repository, clock(BEFORE_BUSY)).route(1, 3, Set.of());
+
+        assertThat(busy).hasSameSizeAs(quiet);
+        for (int i = 0; i < quiet.size(); i++) {
+            RouteResult before = quiet.get(i);
+            RouteResult after = busy.get(i);
+            assertThat(before.summary().elevatorCongested()).isFalse();
+            assertThat(after.summary().elevatorCongested()).isTrue();
+            assertThat(after).usingRecursiveComparison()
+                    .ignoringFields("summary.elevatorCongested", "steps.meta.congested")
+                    .isEqualTo(before);
+        }
+    }
+
+    private void graph(List<GraphNode> nodes, List<EdgeRef> edges) {
+        when(registry.snapshot()).thenReturn(GraphSnapshot.of(nodes, edges));
+        for (GraphNode node : nodes) {
+            when(repository.findById(node.id())).thenReturn(Optional.of(Node.builder()
+                    .id(node.id()).nodeType(node.nodeType()).build()));
+        }
+    }
+
+    private static GraphNode point(long id, int floor) {
+        return node(id, 37.55 + id * 0.0001, 126.92, floor);
     }
 
     private RouteResult route(long from, long to, LocalDateTime now) {
-        Clock clock = Clock.fixed(now.atZone(SEOUL).toInstant(), SEOUL);
-        return new RouteService(registry, nodes, clock)
+        return new RouteService(registry, repository, clock(now))
                 .route(from, to, Set.of(RoutingMode.SHORTEST)).getFirst();
     }
 
-    private static RouteStep elevatorStep(RouteResult route) {
+    private static Clock clock(LocalDateTime now) {
+        return Clock.fixed(now.atZone(SEOUL).toInstant(), SEOUL);
+    }
+
+    private static List<RouteStep> elevatorSteps(RouteResult route) {
         return route.steps().stream()
-                .filter(step -> step.type() == StepType.FLOOR_CHANGE)
-                .findFirst().orElseThrow();
+                .filter(step -> step.type() == StepType.FLOOR_CHANGE
+                        && step.meta().transport() == EdgeType.ELEVATOR)
+                .toList();
     }
 }

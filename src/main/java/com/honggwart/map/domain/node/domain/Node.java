@@ -32,11 +32,10 @@ import java.util.UUID;
 import com.honggwart.map.domain.layer.domain.MapLayer;
 
 /**
- * 검색과 라우팅의 <b>단일 단위</b> (DATA_MODEL.md §1).
+ * 좌표와 간선을 갖는 물리 지도 노드.
  *
- * <p>그래프의 점이자 사용자가 검색하는 대상이다. 이전 설계의 {@code Place}/{@code PlaceAlias}/
- * {@code PlaceEntrance} 3테이블은 폐기됐고, 포함 관계는 {@link #parentNode} 자기참조로,
- * 편의시설은 노드를 참조하는 속성 테이블({@code facility})로 표현한다.
+ * <p>논리적 장소와 다중 출입구 관계는 place/place_node가 관리한다. 이 노드의 ID와
+ * parent_node_id는 기존 지도 편집·그래프 호환을 위해 유지하며 호실 place를 부모로 넣지 않는다.
  *
  * <p><b>이 엔티티에 indoor 여부는 없다.</b> 실내/실외는 지점이 아니라 구간의 성질이라
  * {@code Edge.isIndoor}가 단일 진실 원천이다(DATA_MODEL.md §2).

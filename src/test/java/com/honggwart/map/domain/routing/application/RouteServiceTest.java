@@ -128,10 +128,10 @@ class RouteServiceTest extends IntegrationTest {
         @Test
         @DisplayName("summary.features는 간선 종류별 통과 횟수를 센다")
         void featuresCountEdgeTypes() {
-            // 실내 계단 경로: 411 → 414 → 412 → 413 (STAIR 3개), 엘리베이터 0개
+            // 실내 계단 경로: 414 → 412 → 413 (STAIR 2개), 엘리베이터 0개
             RouteResult stairs = routeService
-                    .route(공학관_101호, 공학관_501호, Set.of(RoutingMode.SHORTEST)).getFirst();
-            assertThat(stairs.summary().features().stairs()).isEqualTo(3);
+                    .route(414L, 공학관_501호, Set.of(RoutingMode.SHORTEST)).getFirst();
+            assertThat(stairs.summary().features().stairs()).isEqualTo(2);
             assertThat(stairs.summary().features().elevators()).isZero();
 
             RouteResult elevator = routeService
@@ -152,12 +152,12 @@ class RouteServiceTest extends IntegrationTest {
         }
 
         @Test
-        @DisplayName("floorChanges는 안내 횟수다 — 1층→5층 계단은 간선 3개라도 1회")
+        @DisplayName("floorChanges는 안내 횟수다 — 3층→5층 계단은 간선 2개라도 1회")
         void floorChangesCountsAnnouncements() {
             RouteResult route = routeService
-                    .route(공학관_101호, 공학관_501호, Set.of(RoutingMode.SHORTEST)).getFirst();
+                    .route(414L, 공학관_501호, Set.of(RoutingMode.SHORTEST)).getFirst();
 
-            assertThat(route.summary().features().stairs()).isEqualTo(3);
+            assertThat(route.summary().features().stairs()).isEqualTo(2);
             assertThat(route.summary().floorChanges()).isEqualTo(1);
         }
 

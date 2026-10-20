@@ -1,10 +1,12 @@
 package com.honggwart.map.domain.routing.dto.response;
 
 import java.util.List;
+import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.honggwart.map.domain.routing.domain.instruction.RouteStep;
 import com.honggwart.map.domain.routing.domain.RouteResult;
+import com.honggwart.map.domain.routing.domain.RouteQueryResult;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -20,14 +22,29 @@ import io.swagger.v3.oas.annotations.media.Schema;
  */
 @Schema(description = "길찾기 응답")
 public record RouteResponse(
+        @Schema(description = "동일 장소 성공 또는 경로 탐색 성공", allowableValues = {"SAME_PLACE", "ROUTES_FOUND"})
+        String status,
+        @JsonInclude(JsonInclude.Include.ALWAYS)
+        @Schema(description = "SAME_PLACE이면 거리·시간 0, 일반 경로이면 null", types = {"object", "null"})
+        SamePlaceSummary summary,
         @Schema(description = "경로 후보 목록. SHORTEST → INDOOR_PREFERRED → STAIR_AVOIDANCE 순서로 고정된다. "
                 + "경로가 없는 모드는 빠지고, mode를 지정해도 길이 1의 배열이다.")
         List<RouteDto> routes
 ) {
 
     public static RouteResponse from(List<RouteResult> results) {
-        return new RouteResponse(results.stream().map(RouteDto::from).toList());
+        return new RouteResponse("ROUTES_FOUND", null, results.stream().map(RouteDto::from).toList());
     }
+
+    public static RouteResponse from(RouteQueryResult result) {
+        return switch (result) {
+            case RouteQueryResult.SamePlace ignored -> new RouteResponse("SAME_PLACE", new SamePlaceSummary(0, 0), List.of());
+            case RouteQueryResult.RoutesFound found -> from(found.routes());
+        };
+    }
+
+    @Schema(description = "동일 장소의 이동 요약")
+    public record SamePlaceSummary(double distanceMeters, long durationSeconds) {}
 
     @Schema(description = "경로 후보 하나")
     public record RouteDto(
@@ -42,7 +59,7 @@ public record RouteResponse(
             EndpointDto to,
             @Schema(description = "지도에 그릴 경로 좌표열. 경로가 지나는 노드를 순서대로 모두 담는다.")
             List<PolylinePointDto> polyline,
-            @Schema(description = "안내 step 목록. 출발·회전·건물 출입·층 이동·도착처럼 안내가 필요한 지점만 담으며, "
+            @Schema(description = "출발·도착·회전·건물 출입은 거리 0인 지점 이벤트, WALK·FLOOR_CHANGE는 실제 이동 구간이다. "
                     + "step들의 polylineRange가 polyline 전체를 빈틈없이 나눈다.")
             List<StepDto> steps
     ) {
@@ -59,17 +76,20 @@ public record RouteResponse(
 
     @Schema(description = "경로 요약")
     public record SummaryDto(
-            @Schema(description = "총 거리(m). 모드별 가중치를 적용하기 전 간선 거리의 합이다.")
+            @Schema(description = "총 보행 거리(m). 엘리베이터를 제외한 간선 거리의 합이며 계단은 포함한다. 모드별 배수는 적용하지 않는다.")
             double distanceMeters,
-            @Schema(description = "예상 보행 시간(초). 총 거리를 1.2m/s로 나눠 반올림한다.")
+            @Schema(description = "예상 이동 시간(초). 평지 보행 거리/1.2 + 계단 층당 16초 + 엘리베이터 탑승별 시간(대기 30초 + 문 개폐 5초×2 + 층당 4초)의 합을 반올림한다. "
+                    + "층을 비교할 수 없는 구간과 층 순서값이 같은 계단은 이동 부분을 weight/1.2로 추정한다. 모드별 배수는 적용하지 않는다.")
             long durationSeconds,
             @Schema(description = "층 이동 안내 횟수(FLOOR_CHANGE step 수). 1층에서 5층까지 계단으로 한 번에 오르면 1이다.")
             int floorChanges,
-            @Schema(description = "전체 거리 중 실내 간선 거리의 비율(%). 정수로 반올림하며, 거리가 0이면 0이다.")
+            @Schema(description = "전체 보행 거리 중 실내 간선의 보행 거리 비율(%). 계단은 포함하고 엘리베이터는 제외한다. "
+                    + "반올림한 정수이며 보행 거리가 0이면 0이다.", minimum = "0", maximum = "100")
             int indoorPercent,
-            @Schema(description = "경로의 엘리베이터 중 하나라도 혼잡 시간대에 도착하면 true. "
-                    + "혼잡 시간대는 평일 9시~18시 각 정각의 10분 전부터 정각 직전까지(8:50~9:00, …, 17:50~18:00)이고, "
-                    + "요청 시각에 엘리베이터까지의 보행 시간을 더한 도착 예상 시각으로 판정한다. 경로 탐색에는 반영하지 않는다.")
+            @Schema(description = "실제 경로의 엘리베이터 탑승 중 하나라도 도착 예상 시각이 혼잡 시간대이면 true. "
+                    + "Asia/Seoul 월~금 08:50~09:00부터 17:50~18:00까지 매 정각 전 10분(시작 포함·정각 제외)이다. "
+                    + "요청 시각에 이전 보행·계단·엘리베이터의 대기·탑승 시간을 누적하며, 현재 탑승 대기는 제외한다. "
+                    + "실시간 정보가 아니며 탐색 비용과 예상 이동시간에는 반영하지 않는다.")
             boolean elevatorCongested,
             @Schema(description = "polyline 전체를 감싸는 영역. 지도 초기 줌·중심 맞춤에 쓴다.")
             BoundDto bound,
@@ -108,26 +128,27 @@ public record RouteResponse(
     ) {
     }
 
-    @Schema(description = "출발·도착 지점. name·lat·lng는 usedNodeId가 아니라 요청한 nodeId 기준이다.")
+    @Schema(description = "출발·도착 지점. 장소 표시 정보와 실제 선택한 접근 노드를 구분한다.")
     public record EndpointDto(
-            @Schema(description = "요청한 노드 ID(fromNodeId 또는 toNodeId)")
-            long nodeId,
+            @Schema(description = "요청한 노드 ID. 장소 ID로 요청한 경우 null", types = {"integer", "null"}, format = "int64")
+            Long nodeId,
+            @Schema(description = "해석한 장소 ID. 장소에 매핑되지 않은 노드는 null", types = {"string", "null"}, format = "uuid")
+            UUID placeId,
             @Schema(description = "nodeId 노드의 표시명. display_name이 없으면 name이다.")
             String name,
-            @Schema(description = "nodeId 노드의 위도")
-            double lat,
-            @Schema(description = "nodeId 노드의 경도")
-            double lng,
-            @Schema(description = "경로가 실제로 출발·도착한 노드 ID. nodeId가 SYMBOLIC(건물 등)이면 그 자손 중 하나이고, "
-                    + "아니면 nodeId와 같다.")
+            @Schema(description = "표시 지점의 위도. 검수한 표시 좌표가 없으면 null", types = {"number", "null"})
+            Double lat,
+            @Schema(description = "표시 지점의 경도. 검수한 표시 좌표가 없으면 null", types = {"number", "null"})
+            Double lng,
+            @Schema(description = "경로가 실제로 출발·도착한 접근 노드 ID. 장소에 매핑된 POI도 요청 nodeId와 다를 수 있다.")
             long usedNodeId,
-            @Schema(description = "usedNodeId가 출입구(ENTRANCE)일 때 그 이름(예: 정문). 출입구가 아니면 null이다.")
+            @Schema(description = "선택한 장소 접근점의 이름. 장소 미등록 일반 노드는 null이다.")
             String entranceName,
-            @Schema(description = "nodeId가 출입구(ENTRANCE) 자손을 2개 이상 가지면 true")
+            @Schema(description = "선택한 장소의 명시적 접근점이 2개 이상이면 true")
             boolean multiEntrance
     ) {
         static EndpointDto from(RouteResult.Endpoint endpoint) {
-            return new EndpointDto(endpoint.nodeId(), endpoint.name(), endpoint.lat(), endpoint.lng(),
+            return new EndpointDto(endpoint.nodeId(), endpoint.placeId(), endpoint.name(), endpoint.lat(), endpoint.lng(),
                     endpoint.usedNodeId(), endpoint.entranceName(), endpoint.multiEntrance());
         }
     }
@@ -159,9 +180,9 @@ public record RouteResponse(
      */
     @Schema(description = "안내 step 하나")
     public record StepDto(
-            @Schema(description = "안내 종류",
+            @Schema(description = "안내 종류. WALK는 출발 후·층 이동 후·안내 지점 사이의 보행 구간이다.",
                     allowableValues = {"DEPART", "TURN_LEFT", "TURN_RIGHT", "ENTER_BUILDING", "EXIT_BUILDING",
-                            "FLOOR_CHANGE", "ARRIVE"})
+                            "FLOOR_CHANGE", "WALK", "ARRIVE"})
             String type,
             @Schema(description = "사용자에게 보여 줄 안내 문구")
             String instruction,
@@ -172,12 +193,14 @@ public record RouteResponse(
             @Schema(description = "step 첫 구간(ARRIVE는 마지막 구간)의 진행 방위(도). 정북이 0이고 시계 방향으로 증가하는 [0, 360) 값이며 "
                     + "소수점 첫째 자리까지 반올림한다. 기준 구간이 계단·엘리베이터이거나 출발지와 도착지가 같으면 null이다.")
             Double bearing,
-            @Schema(description = "이 step이 덮는 구간의 거리(m)")
+            @Schema(description = "구간의 보행 거리(m). 엘리베이터는 제외하며 계단은 포함한다. 지점 이벤트도 항상 0이다.")
             double distanceMeters,
-            @Schema(description = "이 step이 덮는 구간의 예상 보행 시간(초)")
+            @Schema(description = "구간의 예상 시간(초). 평지 보행은 거리/1.2, 계단은 상승·하강 모두 층당 16초, 엘리베이터는 연속 탑승마다 대기 30초 + 문 개폐 5초×2 + 층당 4초이다. "
+                    + "층을 비교할 수 없거나 계단의 층 순서값이 같으면 이동 부분은 weight/1.2다. 반올림하며 지점 이벤트는 항상 0이다.")
             long durationSeconds,
             @Schema(description = "이 step이 덮는 polyline 인덱스 [start, end]. end는 다음 step의 start와 같다. "
-                    + "같은 지점에서 step이 연달아 나오면 앞 step은 [i, i]이고 거리는 0이다.",
+                    + "FLOOR_CHANGE는 층 이동만 포함하며 전후 보행은 WALK다. "
+                    + "지점 이벤트는 항상 [i, i]이고 거리·시간이 0이다. DEPART는 [0, 0]이다.",
                     example = "[0, 2]")
             List<Integer> polylineRange,
             @Schema(description = "이 step 동안 표시할 지도 정보")
@@ -242,9 +265,10 @@ public record RouteResponse(
             int toFloorOrder,
             @Schema(description = "이동 수단", allowableValues = {"STAIR", "ELEVATOR"})
             String transport,
-            @Schema(description = "엘리베이터 도착 예상 시각이 혼잡 시간대이면 true. 계단이면 항상 false다. "
-                    + "판정 규칙은 summary.elevatorCongested와 같다.")
-            boolean congested
+            @Schema(description = "이 엘리베이터에 도착할 예상 시각의 혼잡 여부. ELEVATOR에만 제공하고 STAIR에서는 생략한다. "
+                    + "시간대와 누적 시간 기준은 summary.elevatorCongested와 같다.")
+            @JsonInclude(JsonInclude.Include.NON_NULL)
+            Boolean congested
     ) {
     }
 

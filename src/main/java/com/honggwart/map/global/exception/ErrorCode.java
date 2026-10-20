@@ -23,6 +23,12 @@ public enum ErrorCode {
 
     // Node
     NODE_NOT_FOUND(NOT_FOUND, "노드를 찾을 수 없습니다"),
+    BUILDING_NOT_FOUND(NOT_FOUND, "등록된 건물을 찾을 수 없습니다"),
+    PLACE_INFO_CONFLICT(CONFLICT, "장소 콘텐츠의 소속 또는 분류가 충돌합니다"),
+
+    PLACE_NOT_FOUND(NOT_FOUND, "장소를 찾을 수 없습니다"),
+    PLACE_INACTIVE(CONFLICT, "보관된 장소는 경로 조회에 사용할 수 없습니다"),
+    PLACE_CONFLICT(CONFLICT, "장소 소속 또는 수정 버전이 충돌합니다"),
 
     // Routing
     ROUTE_NOT_FOUND(NOT_FOUND, "경로를 찾을 수 없습니다"),

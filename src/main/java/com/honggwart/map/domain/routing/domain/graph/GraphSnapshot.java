@@ -2,12 +2,16 @@ package com.honggwart.map.domain.routing.domain.graph;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import com.honggwart.map.domain.node.domain.NodeType;
+import com.honggwart.map.domain.place.domain.PlaceMember;
+import com.honggwart.map.domain.place.domain.PlaceView;
 
 /**
  * 불변 그래프 스냅샷 — 노드 맵 + 인접 리스트.
@@ -32,19 +36,31 @@ public final class GraphSnapshot {
 
     private final Map<Long, List<EdgeRef>> adjacency;
     private final Map<Long, EdgeRef> edgesById;
+    private final Map<UUID, GraphPlace> places;
+    private final Map<Long, UUID> nodePlaces;
+    private final Map<UUID, Long> buildingAnchors;
+    private final boolean placeAware;
 
     private GraphSnapshot(Map<Long, GraphNode> traversable,
                           Map<Long, GraphNode> metadata,
                           Map<Long, List<EdgeRef>> adjacency,
-                          Map<Long, EdgeRef> edgesById) {
+                          Map<Long, EdgeRef> edgesById,
+                          Map<UUID, GraphPlace> places,
+                          Map<Long, UUID> nodePlaces,
+                          Map<UUID, Long> buildingAnchors,
+                          boolean placeAware) {
         this.traversable = traversable;
         this.metadata = metadata;
         this.adjacency = adjacency;
         this.edgesById = edgesById;
+        this.places = places;
+        this.nodePlaces = nodePlaces;
+        this.buildingAnchors = buildingAnchors;
+        this.placeAware = placeAware;
     }
 
     public static GraphSnapshot empty() {
-        return new GraphSnapshot(Map.of(), Map.of(), Map.of(), Map.of());
+        return of(List.of(), List.of());
     }
 
     /**
@@ -60,6 +76,16 @@ public final class GraphSnapshot {
      * </ul>
      */
     public static GraphSnapshot of(Collection<GraphNode> allNodes, Collection<EdgeRef> allEdges) {
+        return build(allNodes, allEdges, List.of(), false);
+    }
+
+    public static GraphSnapshot of(Collection<GraphNode> allNodes, Collection<EdgeRef> allEdges,
+                                   Collection<PlaceView> allPlaces) {
+        return build(allNodes, allEdges, allPlaces, true);
+    }
+
+    private static GraphSnapshot build(Collection<GraphNode> allNodes, Collection<EdgeRef> allEdges,
+                                       Collection<PlaceView> allPlaces, boolean placeAware) {
         Map<Long, GraphNode> metadata = new HashMap<>();
         Map<Long, GraphNode> traversable = new HashMap<>();
         for (GraphNode node : allNodes) {
@@ -82,9 +108,66 @@ public final class GraphSnapshot {
             }
         }
 
-        adjacency.replaceAll((key, edges) -> List.copyOf(edges));
+        adjacency.replaceAll((key, edges) -> edges.stream()
+                .sorted(Comparator.comparingLong(EdgeRef::toNodeId).thenComparingLong(EdgeRef::edgeId))
+                .toList());
+        Map<UUID, GraphPlace> places = new HashMap<>();
+        Map<Long, UUID> nodePlaces = new HashMap<>();
+        Map<UUID, Long> buildingAnchors = new HashMap<>();
+        for (PlaceView place : allPlaces) {
+            List<Long> access = new ArrayList<>();
+            Long primaryAccess = null;
+            for (PlaceMember member : place.members()) {
+                GraphNode node = metadata.get(member.nodeId());
+                if (node == null || nodePlaces.putIfAbsent(member.nodeId(), place.id()) != null) {
+                    throw new IllegalStateException("Place membership references a missing or duplicated node");
+                }
+                if ("BUILDING_ANCHOR".equals(member.role())) {
+                    if (!"BUILDING".equals(place.kind()) || node.nodeType() != NodeType.SYMBOLIC
+                            || buildingAnchors.putIfAbsent(place.id(), node.id()) != null) {
+                        throw new IllegalStateException("Invalid building anchor");
+                    }
+                } else {
+                    String expectedRole = switch (place.kind()) {
+                        case "BUILDING" -> "BUILDING_ENTRANCE";
+                        case "ROOM" -> "ROOM_DOOR";
+                        case "FACILITY" -> "FACILITY_ACCESS";
+                        case "POI" -> "POI_ACCESS";
+                        default -> throw new IllegalStateException("Unknown place kind");
+                    };
+                    if (!expectedRole.equals(member.role()) || !traversable.containsKey(node.id())) {
+                        throw new IllegalStateException("Invalid place access role");
+                    }
+                    access.add(node.id());
+                    if (member.primary()) {
+                        if (primaryAccess != null) throw new IllegalStateException("Multiple primary accesses");
+                        primaryAccess = node.id();
+                    }
+                }
+            }
+            access.sort(Long::compareTo);
+            Long display = primaryAccess != null ? primaryAccess
+                    : access.contains(place.legacyNodeId()) ? place.legacyNodeId() : null;
+            GraphPlace previous = places.putIfAbsent(place.id(),
+                    new GraphPlace(place.id(), place.kind(), place.displayName(), place.status(),
+                            place.buildingPlaceId(), place.legacyNodeId(), access, display));
+            if (previous != null) throw new IllegalStateException("Duplicate place identity");
+        }
+        for (GraphPlace place : places.values()) {
+            if (place.buildingPlaceId() != null) {
+                GraphPlace building = places.get(place.buildingPlaceId());
+                if (building == null || !"BUILDING".equals(building.kind())) {
+                    throw new IllegalStateException("Invalid parent building identity");
+                }
+            }
+            if (place.legacyNodeId() != null
+                    && !place.id().equals(nodePlaces.get(place.legacyNodeId()))) {
+                throw new IllegalStateException("Representative node is not a place member");
+            }
+        }
         return new GraphSnapshot(Map.copyOf(traversable), Map.copyOf(metadata),
-                Map.copyOf(adjacency), Map.copyOf(edgesById));
+                Map.copyOf(adjacency), Map.copyOf(edgesById), Map.copyOf(places),
+                Map.copyOf(nodePlaces), Map.copyOf(buildingAnchors), placeAware);
     }
 
     /** 해당 노드에서 나가는 간선들(진행 방향 반영). 없으면 빈 목록. */
@@ -107,22 +190,46 @@ public final class GraphSnapshot {
     }
 
     /**
-     * 가장 가까운 SYMBOLIC 조상(= 소속 건물). 없으면 null (ROUTING.md §5 {@code context}).
+     * 장소 기능 사용 시 검증된 BUILDING 앵커, 구형 스냅샷은 가장 가까운 SYMBOLIC 조상.
      *
-     * <p>{@code parent_node_id}를 거슬러 올라간다. 자기 자신이 SYMBOLIC이면 자기 자신이다.
+     * <p>미등록 경유점은 부모를 거슬러 올라간다. 장소 기능 사용 시 비건물 SYMBOLIC은 건물로 간주하지 않는다.
      */
     public GraphNode symbolicAncestor(long nodeId) {
         GraphNode current = metadata.get(nodeId);
         // 부모 체인에 순환이 생겨도 무한 루프에 빠지지 않도록 방문 노드를 기록한다.
         Set<Long> visited = new java.util.HashSet<>();
         while (current != null && visited.add(current.id())) {
-            if (current.nodeType() == NodeType.SYMBOLIC) {
+            if (placeAware) {
+                GraphPlace place = placeForNode(current.id());
+                if (place != null) {
+                    UUID buildingId = "BUILDING".equals(place.kind()) ? place.id() : place.buildingPlaceId();
+                    Long anchor = buildingId == null ? null : buildingAnchors.get(buildingId);
+                    if (anchor != null) return metadata.get(anchor);
+                }
+            } else if (current.nodeType() == NodeType.SYMBOLIC) {
                 return current;
             }
             Long parentId = current.parentNodeId();
             current = parentId == null ? null : metadata.get(parentId);
         }
         return null;
+    }
+
+    public GraphPlace place(UUID id) {
+        return places.get(id);
+    }
+
+    public GraphPlace placeForNode(long nodeId) {
+        UUID placeId = nodePlaces.get(nodeId);
+        return placeId == null ? null : places.get(placeId);
+    }
+
+    public boolean placeAware() {
+        return placeAware;
+    }
+
+    public int placeCount() {
+        return places.size();
     }
 
     public Set<Long> nodeIds() {

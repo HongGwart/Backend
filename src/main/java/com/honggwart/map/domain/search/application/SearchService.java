@@ -17,7 +17,7 @@ public interface SearchService {
     /**
      * prefix 자동완성.
      *
-     * @return 같은 노드가 여러 토큰에 걸려도 <b>한 줄</b>로 반환한다.
+     * @return 장소 기능 활성화 시 물리적 문 수와 관계없이 장소당 한 줄. 비활성화 시 기존 노드당 한 줄.
      */
     List<NodeSuggestionResponse> autocomplete(String query, int limit);
 

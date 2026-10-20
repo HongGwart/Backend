@@ -9,6 +9,7 @@ import com.honggwart.map.global.exception.ErrorResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -44,5 +45,12 @@ public class AdminGraphController {
         graphRegistry.reload();
         return new GraphReloadResponse(
                 graphRegistry.snapshot().nodeCount(), graphRegistry.snapshot().edgeCount());
+    }
+
+    @Operation(summary = "그래프 적재 세대와 재시도 상태 조회")
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @GetMapping("/status")
+    public GraphRegistry.ReloadStatus reloadStatus() {
+        return graphRegistry.reloadStatus();
     }
 }

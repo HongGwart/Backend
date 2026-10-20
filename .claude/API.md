@@ -4,7 +4,7 @@
 
 외부 클라이언트에 노출되는 검색·라우팅·관리자 REST API의 계약(URI, 파라미터, 응답 스키마)을 확정하고, 그에 대응하는 컨트롤러·DTO·예외 처리를 구현한다.
 
-**인증**: 사용자 대상 API(검색·라우팅)는 **인증 비대상으로 확정**한다. 즐겨찾기·기본 출발지·최근 검색 등 개인화 기능이 전부 프론트엔드 담당이므로, 서버가 사용자를 식별할 이유가 없다. 모든 응답은 요청 파라미터만으로 결정된다. 단 `/api/admin/**`의 무인증은 **1차 프로토타입 한정**이며 운영 전 보호가 필요하다(§3 참조).
+**인증**: 사용자 대상 API(검색·라우팅)는 **인증 비대상으로 확정**한다. 즐겨찾기·기본 출발지·최근 검색 등 개인화 기능이 전부 프론트엔드 담당이므로, 서버가 사용자를 식별할 이유가 없다. 길찾기 혼잡 표시는 요청 파라미터와 서버의 요청 기준 시각으로 결정된다. 사용자를 식별하는 정보는 사용하지 않는다. 단 `/api/admin/**`의 무인증은 **1차 프로토타입 한정**이며 운영 전 보호가 필요하다(§3 참조).
 
 ## 선행조건 (Prerequisites)
 
@@ -76,9 +76,11 @@ GET /api/nodes/101
 
 #### `GET /api/route`
 
-응답은 **경로 후보 배열**이다. 모드마다 한 개씩, 최대 3개를 한 번에 반환한다.
+응답 객체는 `status`, 최상위 `summary`, `routes`를 갖는다. 일반 성공은 `status="ROUTES_FOUND"`, `summary=null`이며 `routes`에 모드마다 한 개씩 최대 3개 후보를 반환한다. 같은 장소의 성공은 `status="SAME_PLACE"`, `summary={"distanceMeters":0,"durationSeconds":0}`, `routes=[]`다.
 
-아래는 **V2 시드에 대해 실제로 나가는 응답**을 그대로 옮긴 것이다(`fromNodeId=103` 공학관 101호 → `toNodeId=201` 학생회관 카페). 손으로 지어낸 예시가 구현과 어긋나지 않도록, 이 블록은 실행 결과를 캡처해 갱신한다. V2 시드는 이제 통합 테스트 fixture로만 쓰이고 운영 DB에서는 V5가 지우므로, 예시의 노드 id는 테스트 환경 기준이다.
+장소 식별자·동일 장소 판정은 [장소 모델 API](../docs/PLACE_MODEL_API.md)를 따른다. #13에서 추가하는 실내 비율·엘리베이터 혼잡 필드는 [프론트엔드 인계 명세](../docs/ROUTE_INDICATORS_API.md)에 정리한다. 이 문서는 구현 계약이며, 새 필드의 서비스 배포·검증 완료를 의미하지 않는다.
+
+아래는 V2 통합 테스트 fixture의 숫자 노드 경로(`fromNodeId=103` 공학관 101호 → `toNodeId=201` 학생회관 카페)를 사용한 응답 계약 예시다. 장소 매핑이 없는 경우를 나타내므로 `placeId`는 null이다. 실내 보행 83m / 전체 보행 177m를 반올림한 `indoorPercent`는 47이다. 운영 DB에서는 V5가 V2 시드를 지우므로 예시 ID를 서비스 데이터로 사용하지 않는다. 신규 필드는 구현 후 고정 시계 테스트와 배포 응답으로 확인한다.
 
 아래 설명에서 **공용 구간**은 다음 중 하나에 해당하는 간선 구간을 말한다. 공용 구간에서는 건물·층을 특정하지 않는다(`context`의 건물·층 필드가 비고, 층 이동 안내도 층 번호 없이 나간다).
 
@@ -89,15 +91,17 @@ GET /api/nodes/101
 GET /api/route?fromNodeId=103&toNodeId=201&mode=SHORTEST
 → 200
 {
+  "status": "ROUTES_FOUND",
+  "summary": null,
   "routes": [
   {
     "mode": "SHORTEST",               // 이 후보를 만들어낸 라우팅 모드
     "summary": {
-      "distanceMeters": 177.0,        // 가중치 적용 전 raw weight(미터) 합
-      "durationSeconds": 148,         // 추정 보행 시간 (거리 / 1.2 m/s)
+      "distanceMeters": 177.0,        // 엘리베이터를 제외한 raw weight(미터) 합
+      "durationSeconds": 148,         // 예상 이동 시간 (평지 + 계단 + 엘리베이터)
       "floorChanges": 0,              // FLOOR_CHANGE step 수
-      "indoorPercent": 47,            // 전체 거리 중 실내 거리 비율(%, 반올림)
-      "elevatorCongested": false,     // 혼잡 시간대에 도착하는 엘리베이터가 있는지
+      "indoorPercent": 47,            // 실내 보행 거리 / 전체 보행 거리 × 100, 반올림
+      "elevatorCongested": false,     // 혼잡 시간대에 도착하는 실제 엘리베이터 탑승이 있는지
       "bound": {                      // 경로 전체 바운딩 박스 (클라 지도 auto-fit)
         "minLat": 37.551,    "minLng": 126.92525,
         "maxLat": 37.55175,  "maxLng": 126.9265
@@ -107,10 +111,10 @@ GET /api/route?fromNodeId=103&toNodeId=201&mode=SHORTEST
       }
     },
 
-    // name·lat·lng는 usedNodeId가 아니라 검색 노드(nodeId) 기준이다
-    "from": { "nodeId": 103, "name": "공학관 101호", "lat": 37.551, "lng": 126.9254,
+    // 이 예시는 장소 미매핑 노드다. usedNodeId는 실제 경로 끝점이다
+    "from": { "nodeId": 103, "placeId": null, "name": "공학관 101호", "lat": 37.551, "lng": 126.9254,
               "usedNodeId": 103, "entranceName": null, "multiEntrance": false },
-    "to":   { "nodeId": 201, "name": "학생회관 카페", "lat": 37.55175, "lng": 126.9265,
+    "to":   { "nodeId": 201, "placeId": null, "name": "학생회관 카페", "lat": 37.55175, "lng": 126.9265,
               "usedNodeId": 201, "entranceName": null, "multiEntrance": false },
 
     // (1) 렌더링용 전체 노드열 — 곡선 포함 모든 점 (점별 메타 보유)
@@ -126,52 +130,87 @@ GET /api/route?fromNodeId=103&toNodeId=201&mode=SHORTEST
       { "lat": 37.55175, "lng": 126.9265,  "floor": "1", "floorOrder": 1, "indoor": true  }
     ],
 
-    // (2) 안내용 step — 의미 있는 지점만. 각 step은 표시할 지도 context를 보유
+    // (2) 지점 이벤트는 0m, 실제 보행은 WALK. 각 step은 지도 context를 보유
     "steps": [
     {
       "type": "DEPART",
       "instruction": "공학관 101호에서 출발합니다",
       "lat": 37.551, "lng": 126.9254, "bearing": 292.8,
+      "distanceMeters": 0.0, "durationSeconds": 0,
+      "polylineRange": [0, 0],
+      "context": {"indoor": true, "buildingNodeId": 1, "buildingName": "공학관", "floor": "1", "floorOrder": 1},
+      "road": "공학관 1층 중앙복도", "landmark": null
+    },
+    {
+      "type": "WALK",
+      "instruction": "경로를 따라 걸어가세요",
+      "lat": 37.551, "lng": 126.9254, "bearing": 292.8,
       "distanceMeters": 54.0, "durationSeconds": 45,
       "polylineRange": [0, 2],
-      "context": { "indoor": true, "buildingNodeId": 1, "buildingName": "공학관", "floor": "1", "floorOrder": 1 },
+      "context": {"indoor": true, "buildingNodeId": 1, "buildingName": "공학관", "floor": "1", "floorOrder": 1},
       "road": "공학관 1층 중앙복도", "landmark": null
     },
     {
       "type": "EXIT_BUILDING",
       "instruction": "건물 밖으로 나가세요",
       "lat": 37.551, "lng": 126.9257, "bearing": 38.4,
+      "distanceMeters": 0.0, "durationSeconds": 0,
+      "polylineRange": [2, 2],
+      "context": {"indoor": false, "buildingNodeId": null, "buildingName": null, "floor": null, "floorOrder": 0},
+      "road": "캠퍼스 보행로", "landmark": null
+    },
+    {
+      "type": "WALK",
+      "instruction": "경로를 따라 걸어가세요",
+      "lat": 37.551, "lng": 126.9257, "bearing": 38.4,
       "distanceMeters": 85.0, "durationSeconds": 71,
       "polylineRange": [2, 5],
-      // 출입구와 실외 노드를 잇는 간선은 공용 구간이라 층을 특정하지 않는다 (다음 TURN_RIGHT도 같다)
-      "context": { "indoor": false, "buildingNodeId": null, "buildingName": null, "floor": null, "floorOrder": 0 },
+      "context": {"indoor": false, "buildingNodeId": null, "buildingName": null, "floor": null, "floorOrder": 0},
       "road": "캠퍼스 보행로", "landmark": null
     },
     {
       "type": "TURN_RIGHT",
       "instruction": "우회전 후 직진하세요",
       "lat": 37.5517, "lng": 126.9261, "bearing": 90.0,
+      "distanceMeters": 0.0, "durationSeconds": 0,
+      "polylineRange": [5, 5],
+      "context": {"indoor": false, "buildingNodeId": null, "buildingName": null, "floor": null, "floorOrder": 0},
+      "road": "캠퍼스 보행로", "landmark": null
+    },
+    {
+      "type": "WALK",
+      "instruction": "경로를 따라 걸어가세요",
+      "lat": 37.5517, "lng": 126.9261, "bearing": 90.0,
       "distanceMeters": 9.0, "durationSeconds": 8,
       "polylineRange": [5, 6],
-      "context": { "indoor": false, "buildingNodeId": null, "buildingName": null, "floor": null, "floorOrder": 0 },
+      "context": {"indoor": false, "buildingNodeId": null, "buildingName": null, "floor": null, "floorOrder": 0},
       "road": "캠퍼스 보행로", "landmark": null
     },
     {
       "type": "ENTER_BUILDING",
       "instruction": "학생회관 안으로 들어가세요",
       "lat": 37.5517, "lng": 126.9262, "bearing": 90.0,
+      "distanceMeters": 0.0, "durationSeconds": 0,
+      "polylineRange": [6, 6],
+      "context": {"indoor": true, "buildingNodeId": 3, "buildingName": "학생회관", "floor": "1", "floorOrder": 1},
+      "road": null, "landmark": null
+    },
+    {
+      "type": "WALK",
+      "instruction": "경로를 따라 걸어가세요",
+      "lat": 37.5517, "lng": 126.9262, "bearing": 90.0,
       "distanceMeters": 29.0, "durationSeconds": 24,
       "polylineRange": [6, 8],
-      "context": { "indoor": true, "buildingNodeId": 3, "buildingName": "학생회관", "floor": "1", "floorOrder": 1 },
+      "context": {"indoor": true, "buildingNodeId": 3, "buildingName": "학생회관", "floor": "1", "floorOrder": 1},
       "road": null, "landmark": null
     },
     {
       "type": "ARRIVE",
       "instruction": "학생회관 카페에 도착했습니다",
-      "lat": 37.55175, "lng": 126.9265, "bearing": 57.8,   // 직전 구간 방위를 복사한다
+      "lat": 37.55175, "lng": 126.9265, "bearing": 57.8,
       "distanceMeters": 0.0, "durationSeconds": 0,
       "polylineRange": [8, 8],
-      "context": { "indoor": true, "buildingNodeId": 3, "buildingName": "학생회관", "floor": "1", "floorOrder": 1 },
+      "context": {"indoor": true, "buildingNodeId": 3, "buildingName": "학생회관", "floor": "1", "floorOrder": 1},
       "road": "학생회관 1층 복도", "landmark": null
     }
     ]
@@ -183,36 +222,35 @@ GET /api/route?fromNodeId=103&toNodeId=201&mode=SHORTEST
 }
 ```
 
-`FLOOR_CHANGE`가 포함된 step은 이런 모양이다(`fromNodeId=103&toNodeId=101`, 계단으로 1층 → 5층).
+`FLOOR_CHANGE`가 포함된 step은 이런 모양이다(`fromNodeId=414&toNodeId=101&mode=SHORTEST`, 계단으로 3층 → 5층).
 
 ```jsonc
 {
   "type": "FLOOR_CHANGE",
   "instruction": "계단으로 5층까지 올라가세요",
-  "lat": 37.5511, "lng": 126.92535,
-  "bearing": null,                    // 수직 이동에는 수평 방위가 없다
-  "distanceMeters": 34.0, "durationSeconds": 28,
-  "polylineRange": [2, 7],
-  "context": { "indoor": true, "buildingNodeId": 1, "buildingName": "공학관", "floor": "5", "floorOrder": 5 },
-  "meta": { "fromFloor": "1", "toFloor": "5", "fromFloorOrder": 1, "toFloorOrder": 5, "transport": "STAIR",
-            "congested": false },
+  "lat": 37.5511, "lng": 126.92535, "bearing": null,
+  "distanceMeters": 8.0, "durationSeconds": 32,
+  "polylineRange": [0, 2],
+  "context": {"indoor": true, "buildingNodeId": 1, "buildingName": "공학관", "floor": "5", "floorOrder": 5},
+  "meta": {"fromFloor": "3", "toFloor": "5", "fromFloorOrder": 3, "toFloorOrder": 5, "transport": "STAIR"},
   "road": null, "landmark": null
 }
 ```
 
-검색 노드가 SYMBOLIC이면 `from`/`to`의 이름·좌표는 **건물**의 것이고 `usedNodeId`만 출입구를 가리킨다(`fromNodeId=1&toNodeId=2`).
+장소 기능이 비활성화된 기존 숫자 노드 요청에서 SYMBOLIC을 선택하면 `from`/`to`의 이름·좌표는 **건물**의 것이고 `usedNodeId`만 출입구를 가리킨다(`fromNodeId=1&toNodeId=2`).
 
 ```jsonc
-"from": { "nodeId": 1, "name": "공학관", "lat": 37.5511,  "lng": 126.9253,
+"from": { "nodeId": 1, "placeId": null, "name": "공학관", "lat": 37.5511,  "lng": 126.9253,
           "usedNodeId": 13, "entranceName": "3층 연결통로", "multiEntrance": true },
-"to":   { "nodeId": 2, "name": "본관",   "lat": 37.55215, "lng": 126.9252,
+"to":   { "nodeId": 2, "placeId": null, "name": "본관",   "lat": 37.55215, "lng": 126.9252,
           "usedNodeId": 23, "entranceName": "3층 연결통로", "multiEntrance": true }
 ```
 
 **파라미터**
 
-- `fromNodeId` (long, required)
-- `toNodeId`   (long, required)
+- 출발: `fromNodeId`(int64) 또는 `fromPlaceId`(UUID) 중 정확히 하나.
+- 도착: `toNodeId`(int64) 또는 `toPlaceId`(UUID) 중 정확히 하나. 출발·도착에 서로 다른 식별자 종류를 써도 된다.
+- 장소 UUID는 장소 기능 활성화 시 지원하며, 기존 숫자 노드 요청은 유지한다. 출발 시각을 지정하는 새 파라미터는 추가하지 않는다.
 - `mode`        (enum, optional) — `SHORTEST` | `INDOOR_PREFERRED` | `STAIR_AVOIDANCE`. **생략 시 3개 모드 전부**를 계산해 반환하고, 지정 시 해당 모드 1개만 반환한다.
 
 **UI 라벨 ↔ `mode` 매핑** (Figma `길 찾기_옵션 선택`의 `chip_option` 3종)
@@ -231,17 +269,23 @@ GET /api/route?fromNodeId=103&toNodeId=201&mode=SHORTEST
 - **순서 고정**: `SHORTEST` → `INDOOR_PREFERRED` → `STAIR_AVOIDANCE` (= `RoutingMode` 선언 순서 = Figma `chip_option` 배치 순서). 클라이언트가 정렬할 필요 없다.
 - **중복 병합 안 함**: 두 모드가 동일한 경로를 산출해도 각각 별도 원소로 반환한다. 후보마다 모드 라벨을 붙여야 하므로 병합하면 화면을 그릴 수 없다.
 - **일부 모드 실패 시 생략**: 특정 모드에서 경로가 성립하지 않으면(예: 엘리베이터가 모델링되지 않은 건물에 `STAIR_AVOIDANCE`) 그 원소만 빠져 `routes` 길이가 3 미만이 될 수 있다. **모든 모드가 실패하면 404** (§4 참조).
-- **응답은 항상 배열**이다. `mode`를 지정해 1개만 받을 때도 `routes`는 길이 1의 배열이므로, 클라이언트 파싱 분기가 필요 없다.
-- `routes[].from.nodeId` / `to.nodeId`는 모든 원소에서 동일하지만, **`usedNodeId`·`entranceName`은 원소마다 다를 수 있다** — 다중 입구를 가진 상징 노드에서는 모드에 따라 최적 입구가 갈리기 때문이다([ROUTING.md](ROUTING.md) §4).
+- **`routes`는 항상 배열**이다. 일반 성공에서 `mode`를 지정하면 길이 1이다. 동일 장소 성공은 모드와 무관하게 빈 배열이므로 `status`를 먼저 확인한다.
+- `routes[].from.nodeId` / `to.nodeId`는 모든 원소에서 동일하지만, **`usedNodeId`·`entranceName`은 원소마다 다를 수 있다** — 다중 출입구 장소에서는 모드에 따라 최적 접근점이 갈리기 때문이다([ROUTING.md](ROUTING.md) §4).
 
 아래 `summary` / `from`·`to` / `polyline` / `steps` 설명은 모두 **`routes[]`의 각 원소 안에서** 해석한다.
 
 **필드 의미 — summary**
 
-- `distanceMeters`: 가중치 적용 전 raw weight(미터) 합. `durationSeconds`: 추정 보행 시간(거리 / 1.2 m/s, 반올림).
+- `distanceMeters`: 엘리베이터를 제외한 raw weight(미터) 합이다. 계단은 보행 거리에 포함한다.
+- `durationSeconds`: 평지 보행 시간(`계단·엘리베이터 제외 weight / 1.2`), 계단 이동 시간, 엘리베이터 탑승 시간을 합산한 뒤 반올림한다. 모드별 배수는 응답 거리·시간에 적용하지 않고 경로 탐색에만 사용한다. 총 시간과 각 step 시간은 각각 반올림하므로 step 시간의 합과 총 시간은 다를 수 있다.
+  - 계단 이동: **이동 층수 × 16초**. 2층→3층은 16초, 2층→4층은 32초이며 상승·하강에 같은 식을 쓴다. 계단 거리는 저장된 weight를 계속 사용한다. 층별 간선을 합치거나 여러 층을 직접 연결해도 시간은 같고, 별도 대기·문 개폐 시간은 없다. 층을 비교할 수 없거나 층 순서값이 같은 계단은 기존 `weight / 1.2`를 사용한다.
+  - 엘리베이터 1회 탑승: **평균 대기 30초 + 탑승 문 개폐 5초 + 하차 문 개폐 5초 + 층간 이동 4초 × 이동 층수**. 2층→5층은 52초, 2층→8층은 64초다. 상승·하강은 같은 식을 쓴다.
+  - 이동 층수는 비교 가능한 구간의 `abs(to.floorOrder - from.floorOrder)`를 합산한다. 층별 간선 수가 아니라 층 순서값 차이를 사용하므로 2층→5층을 직접 잇는 간선도 3층 이동으로 계산한다.
+  - 대기·문 개폐 40초는 연속 탑승마다 한 번만 부과한다. 중간층 통과에는 추가하지 않으며, 보행 후 다시 타거나 기존 탑승 경계(건물·수단·방향·공용 경로 등)가 바뀌면 다시 부과한다. 층별 간선 소유 레이어만 바뀌는 같은 건물 엘리베이터는 연속 탑승이다.
+  - 층을 비교할 수 없는 공용 구간은 높이를 추론하지 않고 이동 시간만 기존 `weight / 1.2`로 추정한다. 이 경우에도 대기·문 개폐 40초는 포함한다. 혼잡·중간 정차는 별도로 예측하지 않는 고정 추정 모델이다.
 - `floorChanges`: 층 이동 안내 횟수, 즉 `steps[]`의 `FLOOR_CHANGE` 개수다. 간선 수가 아니다 — 1층에서 5층까지 계단으로 한 번에 오르면 계단 간선이 여러 개여도 1이다.
-- `indoorPercent`: 전체 거리 중 실내 간선(`edge.is_indoor = true`) 거리의 비율(%)을 **반올림한 정수**. 실내 판정 기준은 `polyline[].indoor`와 같다. 거리가 0이면(출발지 = 목적지) 0이다. 예시는 실내 83m(54m + 29m) / 177m = 46.9% → 47.
-- `elevatorCongested`: 경로의 엘리베이터 중 하나라도 혼잡 시간대에 도착하면 `true`. 어느 엘리베이터인지는 해당 `FLOOR_CHANGE` step의 `meta.congested`로, 어느 건물인지는 그 step의 `context.buildingName`으로 알 수 있다(공용 구간 엘리베이터는 null). 판정 규칙은 아래 "엘리베이터 혼잡 판정" 참조.
+- `indoorPercent`: `round(실내 보행 거리 / 전체 보행 거리 × 100)`인 0~100 정수다. 분모는 `distanceMeters`와 같고, 분자는 `edge.is_indoor=true`인 간선의 보행 거리 합이다. 엘리베이터는 양쪽 거리에서 제외하고 계단은 포함한다. 보행 거리가 0이면 0이다. 보행 거리 0인 엘리베이터 경로도 일반 경로일 수 있으므로 이 값으로 동일 장소를 판정하지 않는다.
+- `elevatorCongested`: 선택 경로의 실제 엘리베이터 탑승 중 하나라도 도착 예상 시각이 혼잡 구간이면 true다. FLOOR_CHANGE 안내가 생기는 엘리베이터에는 해당 탑승의 `meta.congested`도 제공한다. 엘리베이터가 없으면 false이며 혼잡 여부는 거리·시간·탐색 결과를 바꾸지 않는다.
 - `bound`: 전체 polyline을 감싸는 최소/최대 위경도(`{minLat,minLng,maxLat,maxLng}`). 클라이언트 지도 초기 줌/센터링용. (Naver의 `[lng,lat]` 배열 대신 우리 `{lat,lng}` 관례를 따른 객체 형태.)
 - `features`: 선택된 경로가 통과한 시설 횟수. `EdgeType`에서 집계 — `stairs`(STAIR), `elevators`(ELEVATOR), `doors`(DOOR 간선 통과 수). `crosswalks`는 `edge.properties.crosswalk==true` 카운트(미모델링 시 0). RAMP(경사로) 및 Naver의 overpass/underpass/escalator/steppingstone은 본 도메인 비대상이라 제외.
   - `doors`는 건물 출입 횟수가 아니다. 실내외 전환은 `edge.is_indoor`가 바뀌는 지점이고 `DOOR` 타입과 항상 일치하지 않는다.
@@ -251,10 +295,12 @@ GET /api/route?fromNodeId=103&toNodeId=201&mode=SHORTEST
 
 Naver `summary.ways[]`에 대응하되, 노드 id 기반이라 검색·상세 API와 그대로 이어진다.
 
-- `from.nodeId` / `to.nodeId`: 사용자가 검색·지정한 노드. `usedNodeId`는 실제로 경로가 출발/도착한 노드이며, 검색 노드가 `SYMBOLIC`이면 그 자손 ENTRANCE 노드 중 하나가 된다(RouteService가 [ROUTING.md](ROUTING.md) §4 다중 출발/도착 Dijkstra로 자동 선택). ENTRANCE 자손이 없으면 SYMBOLIC이 아닌 자손 전체가 후보다. 검색 노드가 SYMBOLIC이 아니면 `usedNodeId == nodeId`.
-- `name` / `lat` / `lng`: **`nodeId`(검색 노드) 기준**이지 `usedNodeId` 기준이 아니다. 마커에 찍어야 할 것은 사용자가 고른 "공학관"이지 서버가 자동 선택한 "정문"이 아니고, 출입구 좌표는 이미 `polyline`의 양 끝에 있어 중복이기 때문이다. `name`은 `display_name` 우선, 없으면 `name`. 이 필드들 덕분에 출발·도착 마커를 그리는 데 `GET /api/nodes/{nodeId}` 추가 호출이 필요 없다.
-- `entranceName`: `usedNodeId` 노드의 `name`("정문"·"후문"·"3층 연결통로"). 출입구가 아니면 null.
-- `multiEntrance`: 검색 노드가 `node_type = ENTRANCE`인 자손을 2개 이상 가질 때 `true` (Naver `ways[].multiEntrance` 대응, 클라 UI 힌트).
+- `from.nodeId` / `to.nodeId`: 요청한 숫자 노드 ID다. 장소 UUID만 요청한 끝점은 null이다.
+- `placeId`: 해석한 논리적 장소 UUID. 미매핑 노드 또는 장소 기능 비활성화 시 null이다.
+- `usedNodeId`: 해당 모드가 실제 사용한 접근 노드. 매핑된 문을 요청하면 같은 장소의 다른 문을 사용할 수 있다. 미매핑 노드는 요청한 물리 노드 하나를 사용한다. 장소에 등록된 건물은 명시적 외부 출입구만 후보로 사용하며 내부 호실 문으로 대체하지 않는다.
+- `name` / `lat` / `lng`: 경로 끝점과 구분되는 표시 정보다. 장소는 공통 표시명을 사용하고, 확인된 표시 좌표가 없으면 좌표는 null이다. 실제 경로는 `usedNodeId`와 `polyline`을 따른다.
+- `entranceName`: 선택된 장소 접근점의 표시명. 장소 미등록 일반 노드는 null일 수 있다.
+- `multiEntrance`: 장소의 명시적 접근점이 2개 이상이면 true다. 장소 비활성화 시 기존 SYMBOLIC 자손 출입구 정책을 따른다.
 
 **필드 의미 — polyline**
 
@@ -265,9 +311,11 @@ Naver `summary.ways[]`에 대응하되, 노드 id 기반이라 검색·상세 AP
 
 **필드 의미 — steps**
 
-- `distanceMeters` / `durationSeconds`: 해당 step의 `polylineRange` 구간 edge들의 거리/시간 합.
-- `polylineRange = [startIndex, endIndex]`: 해당 step이 덮는 polyline 인덱스 구간. 곡선은 단일 step의 range 안에 흡수됨. 끝 인덱스는 다음 step의 시작 인덱스와 같다. **`DEPART`도 다음 이벤트 지점까지 덮으므로 `[0,0]`이 아니고 거리도 0이 아니다** — 그래야 step들의 `distanceMeters` 합이 총 거리와 같아진다.
-  - 한 지점에서 step이 여러 개 생기면(건물에 들어서자마자 계단을 오르는 경우의 `ENTER_BUILDING` → `FLOOR_CHANGE` 등) 앞 step은 `[i, i]`이고 거리는 0이다. 같은 지점의 순서는 `DEPART` → `EXIT_BUILDING` → `ENTER_BUILDING` → `FLOOR_CHANGE` → `TURN_*` → `ARRIVE`다.
+- `distanceMeters`: 구간 간선의 보행 거리 합이다. 엘리베이터 간선은 0m로 계산하고 계단은 포함한다. 따라서 엘리베이터 `FLOOR_CHANGE`는 0m이며 보행 거리는 전후 `WALK`에 담긴다.
+- `durationSeconds`: 해당 구간의 평지·계단·엘리베이터 이동 시간을 위 summary와 같은 식으로 계산하고 반올림한다. 출발·도착·회전·건물 출입 이벤트는 항상 거리·시간이 0이다.
+- `polylineRange = [startIndex, endIndex]`: 이동 구간을 나타내며, 모든 인접 step의 끝 인덱스는 다음 step의 시작 인덱스와 같다. **`DEPART`는 `[0,0]`, `ARRIVE`는 `[마지막,마지막]`**이다. `TURN_*`·`ENTER_BUILDING`·`EXIT_BUILDING`도 `[i,i]`인 지점 이벤트다. 보행 거리는 `WALK`와 계단 `FLOOR_CHANGE`에 담기며 step 거리 합이 총 거리와 일치한다. 엘리베이터 `FLOOR_CHANGE`는 거리가 0이어도 실제 탑승 구간의 range와 시간을 유지한다.
+  - 같은 지점의 이벤트 순서는 `DEPART` → `EXIT_BUILDING` → `ENTER_BUILDING` → `TURN_*`이며, 실제 이동이 있으면 이어서 `WALK` 또는 `FLOOR_CHANGE`가 나온다. 목적지에는 `ARRIVE`만 남는다. 이동할 간선이 없는 빈 `WALK`는 생성하지 않는다.
+  - 예: 실외 회전은 `WALK` → `TURN_RIGHT`(0m) → `WALK`, 건물 진입은 `WALK` → `ENTER_BUILDING`(0m) → `WALK`로 표현한다. 엘리베이터 하차 즉시 건물을 나가면 `FLOOR_CHANGE` → `EXIT_BUILDING`(0m) → `WALK`다.
 - `lat` / `lng`: 이 step이 시작하는 지점. `polyline[polylineRange[0]]`과 **같은 점을 중복해서** 싣는다. 안내 목록·마커만 그릴 때 polyline을 역참조하지 않게 하기 위함이다(Naver `steps[].lng`/`lat` 대응).
 - `bearing`: 이 step의 첫 구간 진행 방위. **정북이 0이고 시계 방향으로 증가하는 [0, 360)**이며 소수점 1자리로 반올림된다. 턴 화살표 회전과 지도 heading 정렬용이다(Naver `eye`/`lookAt`이 카메라 위치·시선 두 점으로 주는 정보를 각도 하나로 준다). 회전 step의 값은 **회전을 마친 뒤 향하는 방향**이고, `ARRIVE`는 덮는 구간이 없으므로 **직전 구간의 방위를 복사**한다. 다음 두 경우에는 `null`이다 — 수평 방위가 정의되지 않는데 0.0으로 채우면 "정북"이라는 틀린 신호가 되기 때문이다.
   - 기준 구간(step 첫 구간, `ARRIVE`는 마지막 구간)이 계단·엘리베이터 간선인 경우. `FLOOR_CHANGE`뿐 아니라 같은 지점에서 그 앞에 오는 `[i, i]` step, 계단·엘리베이터로 끝나는 경로의 `ARRIVE`도 해당한다.
@@ -282,15 +330,16 @@ Naver `summary.ways[]`에 대응하되, 노드 id 기반이라 검색·상세 AP
 
 **StepType enum**
 
-`DEPART | TURN_LEFT | TURN_RIGHT | ENTER_BUILDING | EXIT_BUILDING | FLOOR_CHANGE | ARRIVE`
+`DEPART | TURN_LEFT | TURN_RIGHT | ENTER_BUILDING | EXIT_BUILDING | FLOOR_CHANGE | WALK | ARRIVE`
 
 | type | 생기는 지점 | `instruction` |
 |---|---|---|
 | `DEPART` | 경로 시작 | "공학관 101호에서 출발합니다". 출발 노드가 출입구면 건물명을 붙인다("공학관 정문에서 출발합니다"). |
-| `TURN_LEFT` / `TURN_RIGHT` | 앞뒤 간선이 **둘 다 실외**이고 꺾이는 각이 45° 이상인 노드. 실내 회전은 안내하지 않는다. | "좌회전 후 직진하세요" / "우회전 후 직진하세요" |
+| `TURN_LEFT` / `TURN_RIGHT` | 앞뒤 간선이 **둘 다 실외의 수평 이동**이고 꺾이는 각이 45° 이상인 노드. 실내 및 수직 이동 회전은 안내하지 않는다. | "좌회전 후 직진하세요" / "우회전 후 직진하세요" |
 | `ENTER_BUILDING` | 건물 안 실내 구간으로 들어갈 때(실외에서, 실내 공용 구간에서 모두). 또는 실외에서 실내 공용 구간으로 들어갈 때 | "학생회관 안으로 들어가세요" / "실내 공용 통로로 이동하세요" |
 | `EXIT_BUILDING` | 건물 안 실내 구간에서 실외나 실내 공용 구간으로 나갈 때. 또는 실내 공용 구간에서 실외로 나갈 때 | "건물 밖으로 나가세요" / "A동에서 공용 통로로 이동하세요" / "실외 경로로 이동하세요" |
 | `FLOOR_CHANGE` | 계단·엘리베이터 간선 구간의 시작 | "계단으로 5층까지 올라가세요" / "엘리베이터로 B1층까지 내려가세요". 층을 비교할 수 없으면 "계단을 이용하세요" / "엘리베이터를 이용하세요" |
+| `WALK` | 출발 후, 층 이동 후, 회전·건물 출입 등 안내 지점 사이의 보행 구간 | "경로를 따라 걸어가세요". 엘리베이터에서 내린 직후이면 "엘리베이터에서 내려 이동하세요" |
 | `ARRIVE` | 경로 끝 | "학생회관 카페에 도착했습니다" |
 
 **FLOOR_CHANGE.meta**
@@ -302,17 +351,22 @@ Naver `summary.ways[]`에 대응하되, 노드 id 기반이라 검색·상세 AP
 - `fromFloor` / `toFloor`: 이동 전후 층 표기. 공용 구간의 계단·엘리베이터처럼 건물 층을 비교할 수 없으면 둘 다 null이다.
 - `fromFloorOrder` / `toFloorOrder`: 이동 전후 층 순서값. 오르내림 방향은 이 값으로 판정한다. 층을 비교할 수 없으면 둘 다 0이다.
 - `transport`: `STAIR` | `ELEVATOR` (해당 구간 Edge.edge_type에서 도출).
-- `congested`: 이 엘리베이터의 도착 예상 시각이 혼잡 시간대이면 `true`. 계단(`STAIR`)은 항상 `false`다.
-- 같은 수단의 계단·엘리베이터 간선이 이어지면 step 하나로 묶는다. 수단·실내 여부·소유 레이어·건물·공용 구간 여부·오르내림 방향 중 하나라도 바뀌면 나눈다.
+- `congested`: `transport="ELEVATOR"`일 때 true/false를 반환한다. `STAIR`에는 키를 생략한다. 일반 보행·지점 이벤트에는 기존처럼 `meta` 자체가 없다. `false`는 시간표 규칙상 비혼잡이며, 필드 생략은 엘리베이터 혼잡 정보의 적용 대상이 아니라는 뜻이다.
+- 같은 수단의 계단·엘리베이터 간선이 이어지면 step 하나로 묶는다. 수단·실내 여부·건물·공용 구간 여부·오르내림 방향 중 하나라도 바뀌면 나눈다. **소속 건물이 확인되는 같은 건물 안의 연속 엘리베이터**는 층별 간선의 소유 레이어가 달라도 묶는다. 그 밖의 구간은 소유 레이어가 바뀌면 나눈다. 중간에 보행 간선이 있으면 별개의 탑승이다.
+- `FLOOR_CHANGE`의 `polylineRange`·거리·시간은 **층 이동의 시작부터 끝 지점까지**만 포함한다. 계단·엘리베이터 이후 보행은 모두 `WALK`로 분리한다. 끝 지점이 목적지면 곧바로 `ARRIVE`이며 빈 `WALK`를 추가하지 않는다.
+- `WALK`는 `meta`가 없고, `context.floor`/`floorOrder`는 보행 시작 층, `bearing`은 첫 보행 구간 방향이다. 공용 구간의 건물·층은 기존 규칙대로 null이다. 실내 회전 안내를 새로 생성하지는 않는다. 지점 이벤트의 지도·방위 정보는 그 지점에서 나가는 간선(ARRIVE는 직전 간선)을 기준으로 유지한다.
+- 엘리베이터 경로 예: R동 205호 → 504호는 `DEPART`(0m) → `WALK`(약 13.68m) → `FLOOR_CHANGE`(2층→5층, 0m·52초) → `WALK`(약 37.36m) → `ARRIVE`(0m)다. `summary.distanceMeters`는 약 51.05m, `durationSeconds`는 95초, `floorChanges`는 1이다. 801호 엘리베이터 경로는 총 약 58.16m·112초이며, 엘리베이터 구간은 0m·64초다. 이는 해당 경로의 재현 그래프 기준이며 전체 그래프에서는 시간 비용에 따라 계단 등 다른 경로가 선택될 수 있다. 클라이언트의 step 타입 분기와 아이콘 매핑에 `WALK`를 보행으로 추가해야 한다.
 - 건물 안 계단·엘리베이터를 지나도 출발 층과 도착 층의 `floor`가 같으면 `FLOOR_CHANGE`를 만들지 않는다. 공용 구간의 계단·엘리베이터는 층을 비교할 수 없으므로 항상 만든다.
 
 **엘리베이터 혼잡 판정**
 
-실시간 데이터가 아니라 시간표 규칙이다. 수업이 정각에 시작해 그 직전에 엘리베이터가 붐비는 것을 반영한다.
-
-- **혼잡 시간대**: 평일(월~금) 9시~18시의 각 정각 10분 전부터 정각 직전까지, 즉 `[HH:50, HH+1:00)`. 8:50~9:00부터 17:50~18:00까지 10개 구간이다. 정각(9:00:00)은 포함하지 않는다. 공휴일은 구분하지 않는다.
-- **기준 시각**: 요청 시각이 아니라 **그 엘리베이터에 도착할 예상 시각**이다. 요청 시각(서버 기준 `Asia/Seoul`)에 그 step 앞 step들의 `durationSeconds` 합을 더한다. 8:45에 요청해도 엘리베이터까지 6분을 걸으면 8:51 도착이라 혼잡이다.
-- 판정 결과는 경로 탐색과 가중치에 **반영하지 않는다**. 같은 경로가 나오고 안내 정보만 붙는다.
+- 서버는 요청마다 시계를 한 번 읽고 `Asia/Seoul` 시각을 모든 모드 후보에 공유한다. 요청 시각 또는 동일층의 안내 유무만으로 혼잡을 판정하지 않는다.
+- 혼잡 구간은 월~금 `[08:50,09:00)`, `[09:50,10:00)`, …, `[17:50,18:00)`다. 시작은 포함하고 정각 종료는 제외한다. 토·일은 비혼잡이다. 공휴일·방학·건물별 예외 규칙 및 실시간 혼잡 측정은 없다.
+- 각 실제 엘리베이터 탑승 시작점의 도착 예상 시각은 요청 기준 시각에 **앞선 모든 구간의 예상 이동 시간**을 더한다. 보행·계단뿐 아니라 앞선 엘리베이터의 대기·문 개폐·탑승 이동도 포함하며 현재 탑승의 대기·이동 시간은 포함하지 않는다.
+- 누적 시간은 실제 선택 경로의 `TravelTimePolicy` 계산을 사용한다. 응답에 나온 step별 반올림 시간의 합을 다시 누적하지 않으며, 모드 배수도 적용하지 않는다. 방향을 전환하거나 내려서 다시 타면 별개 탑승으로 판정한다.
+- 예를 들어 월요일 08:45 요청 후 첫 탑승까지 350초가 걸리면 08:50:50 도착으로 혼잡이다. 현재 탑승 대기시간 때문에 비혼잡 도착이 혼잡으로 바뀌지는 않는다.
+- 혼잡은 안내 표시만 추가한다. 기존 고정 대기시간, 전체 예상 시간, 경로 선택, `usedNodeId`, 후보 순서는 유지한다. 동일 요청 파라미터라도 요청 시각에 따라 새 혼잡 필드는 달라질 수 있다.
+- `SAME_PLACE`는 이동 후보가 없으므로 최상위 summary에 새 지표를 추가하지 않는다.
 
 **Naver 길찾기 응답과의 대응** (`naver_map_response_example.json`)
 
@@ -345,7 +399,7 @@ Naver `summary.ways[]`에 대응하되, 노드 id 기반이라 검색·상세 AP
 
 - 미존재 nodeId → 404 + 에러 메시지.
 - **모든** 모드에서 경로 없음(연결 안 됨) → 404. 일부 모드만 실패한 경우는 200이며, 성립한 후보만 `routes`에 담긴다.
-- **그래프에 연결되지 않은 노드**(교외 상점처럼 `facility.on_campus = false`이고 간선이 없는 노드, 또는 ENTRANCE 자손도 간선에 연결된 다른 자손도 없는 SYMBOLIC 노드)를 출발·도착으로 주면 전 모드가 실패하므로 404다.
+- **서로 다른 대상** 사이에서 가능한 접근점·경로가 없으면 404다. 같은 유효 장소의 요청은 출입구가 없어도 SAME_PLACE로 성공하며, 존재하지 않는 같은 ID 두 개를 보내는 요청은 404다. 상세 오류 코드는 [장소 모델 API](../docs/PLACE_MODEL_API.md)를 따른다.
 - 잘못된 mode → 400.
 
 ### §3. 관리자 API (1차: 인증 없음)
@@ -459,6 +513,68 @@ curl -s "http://localhost:8080/api/route?fromNodeId=1&toNodeId=2&mode=SHORTEST" 
   | jq '.routes[0].from, .routes[0].to'
 ```
 
+## 평면도 기준 꼭짓점 API
+
+프론트엔드가 평면도를 일관된 위치에 표시할 때 사용할 두 기준점을 레이어별로 관리한다.
+좌표는 **EPSG:4326 경위도**이며 픽셀 좌표나 경로 그래프의 노드가 아니다.
+`FLOOR_PLAN` 레이어를 지원하며 C동·A동뿐 아니라 여러 건물·층 소속을 가진 L/J 합본 도면도 동일한 계약을 사용한다.
+`SHARED_PATHS` 레이어에는 기준점을 등록하거나 조회할 수 없다.
+
+### `GET /api/layers/{layerId}/floor-plan-corners`
+
+관리자 키 없이 공개 조회한다. `layerId`는 기존 레이어 식별자다.
+등록되지 않은 기존 도면도 `200`을 반환하며 `imageId: null`, `points: []`로 표현한다.
+등록된 경우 응답은 다음과 같다.
+
+```json
+{
+  "layerId": 12,
+  "revision": 8,
+  "imageId": "46380176-66d8-4b8d-a5c4-121f9fbecc4c",
+  "points": [
+    { "longitude": 126.925123456789, "latitude": 37.551123456789 },
+    { "longitude": 126.926987654321, "latitude": 37.552987654321 }
+  ]
+}
+```
+
+- `points[0]`은 `corner1`, `points[1]`은 `corner2`다. 입력 순서를 그대로 유지하며 좌표를 정렬하거나 바운딩 박스로 바꾸지 않는다.
+- 두 점은 도면 위에서 지정한 기준 꼭짓점이다. 각 종류(C동·A동·L/J 합본)의 층별 도면에서는 같은 물리적 특징을 같은 순서로 선택한다. 서버는 건물 유형을 추측하거나 다른 층의 좌표로 덮어쓰지 않는다.
+- `revision`은 기준점 전용 버전이 아니라 레이어의 전체 편집 버전이다. 응답의 기준점과 revision은 동일한 DB 스냅샷에서 조회한다.
+- 별도로 가져온 그래프 스냅샷보다 revision이 높더라도 클라이언트는 그래프를 다시 읽기 전에 로컬 그래프의 저장 버전만 올려서는 안 된다.
+
+### `POST /api/admin/layers/{layerId}/floor-plan-corners`
+
+관리자 API 키 정책을 따른다(`X-Honggwart-Admin-Key`). 요청은 기존 두 점을 한 번에 교체하는 upsert이며 저장 성공 시 `200`과 GET과 같은 형태의 응답을 반환한다.
+
+```json
+{
+  "expectedRevision": 7,
+  "imageId": "46380176-66d8-4b8d-a5c4-121f9fbecc4c",
+  "points": [
+    { "longitude": 126.925123456789, "latitude": 37.551123456789 },
+    { "longitude": 126.926987654321, "latitude": 37.552987654321 }
+  ]
+}
+```
+
+- 세 필드 모두 필수다. `expectedRevision`은 0 이상의 정수, `imageId`는 현재 레이어에 업로드된 이미지의 UUID다.
+- `points`는 null이 아닌 점 정확히 2개를 포함해야 한다. 경도는 `[-180, 180]`, 위도는 `[-90, 90]`의 유한 숫자이며 동일한 두 점은 거절한다. 배정된 점의 순서와 double 정밀도를 보존한다.
+- 기존 레이어 쓰기와 동일한 행 잠금 아래 revision을 검사하고 저장 성공 시 1 증가시킨다. 오래된 revision은 저장하지 않고 `409`를 반환한다.
+- 일반 GeoJSON 스냅샷 저장은 기준점을 보존한다. 이미지 변환을 저장해도 이미 지정한 지리 좌표를 자동 이동하지 않는다. 도면을 다시 배치한 경우 편집자가 기준점도 다시 지정해야 한다.
+- 지정한 이미지를 삭제하면 기준점도 삭제되어 GET은 미등록 상태가 된다. 다른 이미지 삭제는 기준점을 유지한다. 레이어 삭제 시에도 기준점을 함께 삭제한다.
+- 기존 레이어 복사는 이미지를 복사하지 않으므로 새 레이어에는 기준점을 복사하지 않는다. 이미지를 업로드한 뒤 새로 지정한다.
+- 브라우저 CORS는 기존 관리자 API와 같은 출처 정책(확장 프로그램, 로컬 개발 서버, 지도 편집기)을 사용한다. 공개 조회 경로에는 GET/OPTIONS만 허용한다.
+
+| HTTP | 오류 코드 | 조건 |
+|------|-----------|------|
+| 400 | `INVALID_PARAMETER` | 필수값 누락, 잘못된 JSON·UUID·좌표·점 개수·중복, 다른 레이어 또는 없는 이미지, `SHARED_PATHS` |
+| 401 | `UNAUTHORIZED` | 저장 요청의 관리자 키 누락·불일치(키가 설정된 서버) |
+| 404 | `LAYER_NOT_FOUND` | 레이어가 존재하지 않음 |
+| 409 | `LAYER_CONFLICT` | 저장 요청의 revision이 현재 값과 다름 |
+
+검증: `FloorPlanCornerApiTest`는 공개 조회/관리자 저장, 정확한 두 점 교체, 층별·합본 레이어 독립성, 스냅샷과 revision 충돌, 이미지·레이어 삭제 및 복사, 입력 오류를 실제 PostgreSQL 마이그레이션과 함께 확인한다. `FloorPlanCornerServiceTest`는 비유한 좌표와 부호만 다른 0 좌표의 중복을 검사한다.
+
 ## 참조 (References)
 
 - 라우팅 도메인: [ROUTING.md](ROUTING.md)
@@ -466,3 +582,9 @@ curl -s "http://localhost:8080/api/route?fromNodeId=1&toNodeId=2&mode=SHORTEST" 
 - 엔티티: [DATA_MODEL.md](DATA_MODEL.md)
 - 인프라(애플리케이션 기동): [INFRASTRUCTURE.md](INFRASTRUCTURE.md)
 - 설계 배경: [../DRAFT.md](../DRAFT.md) §4.7, §5.6, §5.7
+
+## 장소 소개 API 추가 (2026-10-20)
+
+`GET /api/buildings/{buildingCode}`, `GET /api/nodes/{nodeId}/place-info`, `GET /api/place-infos?nodeIds=...`가 건물·일반 호실·시설의 소개를 제공한다. 기존 검색·노드 상세·길찾기의 `nodeId`를 유지하며, 일반 호실은 소속 건물 소개를 사용하고 시설은 자체 소개를 사용한다. 소개 공란과 소속 미확인을 구분하고 사진은 포함하지 않는다.
+
+응답·오류·일괄 조회 계약은 [PLACE_INFO_API.md](../docs/PLACE_INFO_API.md), 원본과 검증 후 적재 절차는 [PLACE_CONTENT_IMPORT.md](../docs/PLACE_CONTENT_IMPORT.md)를 따른다. 소개는 그래프 `properties`와 독립된 프로필로 관리한다.

@@ -13,7 +13,8 @@ import com.honggwart.map.domain.graph.domain.EdgeType;
  *                      <b>수직 이동 step과 출발지 = 목적지일 때는 null</b>이다 — 수평 방위가 정의되지
  *                      않는데 0.0으로 채우면 "정북"이라는 틀린 신호가 되기 때문이다.
  * @param polylineRange 이 step이 덮는 polyline 인덱스 구간 {@code [start, end]}.
- *                      직진 구간 안의 노드가 몇 개든 step은 하나이며, 곡선은 이 구간에 흡수된다.
+ *                      출발·도착·회전·건물 출입 이벤트는 {@code [i, i]}이고 거리·시간이 0이다.
+ *                      실제 이동은 WALK/FLOOR_CHANGE가 담으며 보행 곡선은 WALK 구간에 흡수된다.
  */
 public record RouteStep(
         StepType type,
@@ -65,14 +66,14 @@ public record RouteStep(
      * 두 층은 null, 순서는 0이며 이동 수단만 안내한다.
      *
      * @param congested 엘리베이터 도착 예상 시각이 혼잡 시간대인지 ({@link ElevatorCongestion}).
-     *                  StepExtractor는 시각을 모르므로 false로 만들고, RouteService가 채운다.
+     *                  엘리베이터의 도착 시각으로 RouteService가 채운다. 계단이면 null이다.
      */
     public record FloorChangeMeta(String fromFloor, String toFloor,
                                   int fromFloorOrder, int toFloorOrder, EdgeType transport,
-                                  boolean congested) {
+                                  Boolean congested) {
         public FloorChangeMeta(String fromFloor, String toFloor,
                                int fromFloorOrder, int toFloorOrder, EdgeType transport) {
-            this(fromFloor, toFloor, fromFloorOrder, toFloorOrder, transport, false);
+            this(fromFloor, toFloor, fromFloorOrder, toFloorOrder, transport, null);
         }
 
         public FloorChangeMeta(int fromFloor, int toFloor, EdgeType transport) {

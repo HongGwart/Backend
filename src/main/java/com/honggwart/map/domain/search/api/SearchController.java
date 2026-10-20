@@ -45,7 +45,10 @@ public class SearchController {
      *
      * <p>입력 정규화(NFC·소문자·공백 단일화)는 ES analyzer가 담당하므로 컨트롤러는 trim만 한다.
      */
-    @Operation(summary = "노드 이름 자동완성")
+    @Operation(summary = "장소 이름 자동완성",
+            description = "장소 기능 활성화 시 장소당 한 항목을 반환합니다. nodeId는 장소의 고정 대표 기존 ID이며, "
+                    + "placeId·placeKind·entranceCount가 추가됩니다. 미매핑 검색 대상은 기존 nodeId와 null 장소 필드로 유지하며, "
+                    + "limit는 장소와 미매핑 노드를 합친 최종 항목 수에 적용됩니다.")
     @ApiResponse(responseCode = "200", description = "조회 또는 처리 성공")
     @GetMapping("/api/search/autocomplete")
     public AutocompleteResponse autocomplete(
@@ -65,7 +68,9 @@ public class SearchController {
     }
 
     /** 노드 상세. 데이터 원천은 PostgreSQL이다(SEARCH.md §5). */
-    @Operation(summary = "노드 상세 조회")
+    @Operation(summary = "노드 상세 조회",
+            description = "nodeId와 nodeType은 요청한 물리 노드의 값을 유지합니다. 장소 기능 활성화 시 placeId와 "
+                    + "같은 장소의 모든 명시적 접근점을 entrances에 반환합니다.")
     @ApiResponse(responseCode = "200", description = "조회 또는 처리 성공")
     @GetMapping("/api/nodes/{nodeId}")
     public NodeDetailResponse node(@PathVariable("nodeId") long nodeId) {

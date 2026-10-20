@@ -33,8 +33,8 @@ class StepExtractorTest {
     // ── 회전 ────────────────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("직선 경로(3개 노드, 회전 없음) → step 2개 (DEPART, ARRIVE)")
-    void straightPathProducesOnlyDepartAndArrive() {
+    @DisplayName("직선 경로 → 출발 이벤트, 보행 구간, 도착 이벤트")
+    void straightPathSeparatesDepartureFromWalking() {
         List<RouteStep> steps = extract(
                 List.of(node(1, 37.5510, 126.9250, 0),
                         node(2, 37.5513, 126.9250, 0),
@@ -43,10 +43,13 @@ class StepExtractorTest {
                         edge(102, 2, 3, 30, EdgeType.OUTDOOR_PATH, false)));
 
         assertThat(steps).extracting(RouteStep::type)
-                .containsExactly(StepType.DEPART, StepType.ARRIVE);
-        // DEPART가 전체 거리를 안는다 — 그래야 step 거리의 합이 총 거리와 같다.
-        assertThat(steps.getFirst().distanceMeters()).isEqualTo(60.0);
-        assertThat(steps.getFirst().polylineRange()).isEqualTo(new RouteStep.PolylineRange(0, 2));
+                .containsExactly(StepType.DEPART, StepType.WALK, StepType.ARRIVE);
+        // 출발·도착은 지점 이벤트이며 실제 거리는 WALK에만 담긴다.
+        assertThat(steps.getFirst().distanceMeters()).isZero();
+        assertThat(steps.getFirst().durationSeconds()).isZero();
+        assertThat(steps.getFirst().polylineRange()).isEqualTo(new RouteStep.PolylineRange(0, 0));
+        assertThat(steps.get(1).distanceMeters()).isEqualTo(60.0);
+        assertThat(steps.get(1).polylineRange()).isEqualTo(new RouteStep.PolylineRange(0, 2));
         assertThat(steps.getLast().polylineRange()).isEqualTo(new RouteStep.PolylineRange(2, 2));
     }
 
@@ -61,8 +64,8 @@ class StepExtractorTest {
                         edge(102, 2, 3, 40, EdgeType.OUTDOOR_PATH, false)));
 
         assertThat(steps).extracting(RouteStep::type)
-                .containsExactly(StepType.DEPART, StepType.TURN_LEFT, StepType.ARRIVE);
-        assertThat(steps.get(1).instruction()).isEqualTo("좌회전 후 직진하세요");
+                .containsExactly(StepType.DEPART, StepType.WALK, StepType.TURN_LEFT, StepType.WALK, StepType.ARRIVE);
+        assertThat(steps.get(2).instruction()).isEqualTo("좌회전 후 직진하세요");
     }
 
     @Test
@@ -76,7 +79,7 @@ class StepExtractorTest {
                         edge(102, 2, 3, 40, EdgeType.OUTDOOR_PATH, false)));
 
         assertThat(steps).extracting(RouteStep::type)
-                .containsExactly(StepType.DEPART, StepType.TURN_RIGHT, StepType.ARRIVE);
+                .containsExactly(StepType.DEPART, StepType.WALK, StepType.TURN_RIGHT, StepType.WALK, StepType.ARRIVE);
     }
 
     @Test
@@ -91,7 +94,7 @@ class StepExtractorTest {
 
         // 실내 복도의 회전은 사용자에게 노출하지 않는다(SPEC_ALIGNMENT.md §5-2 미제공 확정).
         assertThat(steps).extracting(RouteStep::type)
-                .containsExactly(StepType.DEPART, StepType.ARRIVE);
+                .containsExactly(StepType.DEPART, StepType.WALK, StepType.ARRIVE);
     }
 
     @Test
@@ -106,7 +109,7 @@ class StepExtractorTest {
 
         // 90° 꺾이지만 회전 지시는 나가지 않는다 — ENTER_BUILDING이 이미 그 지점을 안내한다.
         assertThat(steps).extracting(RouteStep::type)
-                .containsExactly(StepType.DEPART, StepType.ENTER_BUILDING, StepType.ARRIVE);
+                .containsExactly(StepType.DEPART, StepType.WALK, StepType.ENTER_BUILDING, StepType.WALK, StepType.ARRIVE);
     }
 
     @Test
@@ -124,10 +127,10 @@ class StepExtractorTest {
                         edge(104, 4, 5, 36, EdgeType.OUTDOOR_PATH, false)));
 
         assertThat(steps).extracting(RouteStep::type)
-                .containsExactly(StepType.DEPART, StepType.ARRIVE);
+                .containsExactly(StepType.DEPART, StepType.WALK, StepType.ARRIVE);
         // 곡선의 모든 점이 하나의 step 구간 안에 남는다 — polyline에는 그대로 있다.
-        assertThat(steps.getFirst().polylineRange()).isEqualTo(new RouteStep.PolylineRange(0, 4));
-        assertThat(steps.getFirst().distanceMeters()).isEqualTo(138.0);
+        assertThat(steps.get(1).polylineRange()).isEqualTo(new RouteStep.PolylineRange(0, 4));
+        assertThat(steps.get(1).distanceMeters()).isEqualTo(138.0);
     }
 
     // ── 층 이동 ──────────────────────────────────────────────────────────────
@@ -220,7 +223,7 @@ class StepExtractorTest {
         // floor가 0 → 1로 바뀌지만 수직 이동 간선이 아니므로 층 이동이 아니다(V2__seed.sql §0-2).
         assertThat(steps).extracting(RouteStep::type).doesNotContain(StepType.FLOOR_CHANGE);
         assertThat(steps).extracting(RouteStep::type)
-                .containsExactly(StepType.DEPART, StepType.ENTER_BUILDING, StepType.ARRIVE);
+                .containsExactly(StepType.DEPART, StepType.WALK, StepType.ENTER_BUILDING, StepType.WALK, StepType.ARRIVE);
     }
 
     // ── 실내/실외 (EdgeIndoorTest) ───────────────────────────────────────────
@@ -251,7 +254,7 @@ class StepExtractorTest {
 
         assertThat(steps).filteredOn(step -> step.type() == StepType.EXIT_BUILDING).hasSize(1);
         assertThat(steps).filteredOn(step -> step.type() == StepType.ENTER_BUILDING).isEmpty();
-        assertThat(steps.get(1).instruction()).isEqualTo("건물 밖으로 나가세요");
+        assertThat(steps.get(2).instruction()).isEqualTo("건물 밖으로 나가세요");
     }
 
     @Test
@@ -308,7 +311,7 @@ class StepExtractorTest {
         assertThat(steps.getFirst().context().indoor()).isFalse();
         assertThat(steps.getFirst().context().buildingNodeId()).isNull();
 
-        RouteStep enter = steps.get(1);
+        RouteStep enter = steps.get(2);
         assertThat(enter.context().indoor()).isTrue();
         assertThat(enter.context().buildingNodeId()).isEqualTo(1L);
         assertThat(enter.context().buildingName()).isEqualTo("공학관");
@@ -345,7 +348,7 @@ class StepExtractorTest {
         List<RouteStep> steps = StepExtractor.extract(graph, List.of(1L, 2L, 3L), List.of(101L, 102L));
 
         assertThat(steps.getFirst().road()).isEqualTo("와우산로");
-        assertThat(steps.get(1).road()).isEqualTo("1층 중앙복도");
+        assertThat(steps.get(3).road()).isEqualTo("1층 중앙복도");
     }
 
     @Test
@@ -365,8 +368,8 @@ class StepExtractorTest {
         List<RouteStep> steps = StepExtractor.extract(graph, List.of(1L, 2L, 3L), List.of(101L, 102L));
 
         // 랜드마크는 대개 경로 위가 아니라 옆에 있으므로 이웃까지 살펴야 찾아진다.
-        assertThat(steps.getFirst().landmark()).isNotNull();
-        assertThat(steps.getFirst().landmark().name()).isEqualTo("다윈브이스토리미술학원");
+        assertThat(steps.get(1).landmark()).isNotNull();
+        assertThat(steps.get(1).landmark().name()).isEqualTo("다윈브이스토리미술학원");
     }
 
     @Test
@@ -392,7 +395,7 @@ class StepExtractorTest {
                 List.of(node(1, 37.5510, 126.9250, 0), node(2, 37.5513, 126.9250, 0)),
                 List.of(edge(101, 1, 2, 120, EdgeType.OUTDOOR_PATH, false)));
 
-        assertThat(steps.getFirst().durationSeconds()).isEqualTo(Math.round(120 / 1.2));
+        assertThat(steps.get(1).durationSeconds()).isEqualTo(Math.round(120 / 1.2));
     }
 
     @Test
@@ -442,12 +445,12 @@ class StepExtractorTest {
                         edge(102, 2, 3, 40, EdgeType.OUTDOOR_PATH, false)));
 
         assertThat(steps).extracting(RouteStep::type)
-                .containsExactly(StepType.DEPART, StepType.TURN_LEFT, StepType.ARRIVE);
+                .containsExactly(StepType.DEPART, StepType.WALK, StepType.TURN_LEFT, StepType.WALK, StepType.ARRIVE);
         assertThat(steps.getFirst().bearing()).isEqualTo(0.0, within(0.1));
         // 좌회전 step의 방위는 회전을 마친 뒤 향하는 방향이다 — 화살표를 그 방향으로 돌린다.
-        assertThat(steps.get(1).bearing()).isEqualTo(270.0, within(0.1));
+        assertThat(steps.get(2).bearing()).isEqualTo(270.0, within(0.1));
         // ARRIVE는 덮는 구간이 없으므로 마지막으로 진행하던 방향을 그대로 쓴다.
-        assertThat(steps.getLast().bearing()).isEqualTo(steps.get(1).bearing());
+        assertThat(steps.getLast().bearing()).isEqualTo(steps.get(3).bearing());
     }
 
     @Test
