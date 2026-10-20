@@ -58,6 +58,7 @@ tasks.named('test') {
 
 tasks.named('bootJar') {
 	archiveFileName = 'app.jar'
+	mainClass = 'com.honggwart.map.MapApplication'
 }
 
 // Browser QA always uses disposable Testcontainers, never application-dev/prod DBs.
@@ -69,5 +70,17 @@ tasks.register('workspaceBrowser', JavaExec) {
 	mainClass = 'com.honggwart.map.WorkspaceBrowserApplication'
 	javaLauncher = javaToolchains.launcherFor {
 		languageVersion = JavaLanguageVersion.of(21)
+	}
+}
+
+// Produces a plain Java entrypoint classpath; content import never boots the app.
+tasks.register('writePlaceContentImportClasspath') {
+	group = 'application'
+	description = 'Prepares the standalone, dry-run-by-default place content importer.'
+	dependsOn tasks.named('classes')
+	doLast {
+		layout.buildDirectory.file('place-content-import-classpath.txt').get().asFile.text = sourceSets.main.runtimeClasspath.asPath
+		def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }.get()
+		layout.buildDirectory.file('place-content-import-java.txt').get().asFile.text = launcher.executablePath.asFile.absolutePath
 	}
 }

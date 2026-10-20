@@ -1,0 +1,191 @@
+{
+  "sourceUrl": "https://app.notion.com/p/3fe449db63b280ffb724e45ab359476b",
+  "sourceVersion": "2026-10-20",
+  "buildings": [
+    {
+      "buildingCode": "S",
+      "buildingName": "강당",
+      "introduction": "홍대 신문사, ROTC 본부 및 강당",
+      "mainEntranceText": "정문",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "MH",
+      "buildingName": "문헌관",
+      "introduction": "학교 본관 및 교직원식당",
+      "mainEntranceText": "정문(1층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "U",
+      "buildingName": "미술종합강의동",
+      "introduction": "미술대학 전용 강의실",
+      "mainEntranceText": "정문(B2층), 후문1(2층), 후문2(2층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "F",
+      "buildingName": "미술학관",
+      "introduction": "회화과, 판화과, 조소과, 예술학과 학과사무실 및 실기실",
+      "mainEntranceText": "정문(4층), 후문(5층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "L",
+      "buildingName": "와우관",
+      "introduction": "건축학부 전용 강의실",
+      "mainEntranceText": "정문(1층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "A",
+      "buildingName": "인문사회관",
+      "introduction": "경영학부 전용 강의실, 휴게실 및 스터디룸",
+      "mainEntranceText": "정문(1층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "B",
+      "buildingName": "인문사회관",
+      "introduction": "경영대학 전용 강의실, 휴게실 및 스터디룸",
+      "mainEntranceText": "정문(1층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "C",
+      "buildingName": "인문사회관",
+      "introduction": "문과대학, 사범대학, 경제학부 전용 강의실 및 교양 수업 강의실",
+      "mainEntranceText": "정문(1층), 후문(1층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "D",
+      "buildingName": "인문사회관",
+      "introduction": "동아리 연습실",
+      "mainEntranceText": "엘레베이터(1층), 엘레베이터(2층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "Q",
+      "buildingName": "정보통신센터",
+      "introduction": "학교 전산원 및 국제교류센터",
+      "mainEntranceText": "정문(1층), 후문(4층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "Z1",
+      "buildingName": "제1강의동",
+      "introduction": null,
+      "mainEntranceText": "정문(1층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "K",
+      "buildingName": "제1공학관",
+      "introduction": "기계시스템디자인공학과, 신소재공학과, 도시공학과 전용 강의실",
+      "mainEntranceText": "정문1(1층), 정문2(1층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "Z2",
+      "buildingName": "이천득관",
+      "introduction": null,
+      "mainEntranceText": "정문(1층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "P",
+      "buildingName": "제2공학관",
+      "introduction": "전자전기공학부, 건설환경공학과 전용 강의실",
+      "mainEntranceText": "정문(B2층), 후문(3층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "Z3",
+      "buildingName": "제3강의동",
+      "introduction": null,
+      "mainEntranceText": "정문(1층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "J",
+      "buildingName": "제3공학관",
+      "introduction": "건축도시대학 건축학부 강의실",
+      "mainEntranceText": "정문(1층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "Z4",
+      "buildingName": "제4강의동",
+      "introduction": null,
+      "mainEntranceText": "정문(1층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "T",
+      "buildingName": "제4공학관",
+      "introduction": "컴퓨터공학과, 산업데이터 공학과 전용 강의실 및 열람실",
+      "mainEntranceText": "정문(3층), 후문(1층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "E",
+      "buildingName": "조형관",
+      "introduction": "산업디자인과, 공예 계열학과들의 학과사무실 및 실기실",
+      "mainEntranceText": "정문(1층), 후문(3층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "H",
+      "buildingName": "중앙도서관",
+      "introduction": "중앙도서관 및 독서공간",
+      "mainEntranceText": "정문(1층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "G",
+      "buildingName": "학생회관",
+      "introduction": "동아리방, 학사지원팀 및 학생지원팀, 총학생회실",
+      "mainEntranceText": "정문(1층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "R",
+      "buildingName": "홍문관",
+      "introduction": "법학부, 시각디자인전공 전용 강의실 및 교양 수업 강의실",
+      "mainEntranceText": "정문(L층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    },
+    {
+      "buildingCode": "I",
+      "buildingName": "과학관",
+      "introduction": "공과대학 화학공학전공 강의실",
+      "mainEntranceText": "정문(1층)",
+      "operatingHoursText": "05:00 - 23:00",
+      "facilityInventoryComplete": false
+    }
+  ],
+  "facilities": []
+}

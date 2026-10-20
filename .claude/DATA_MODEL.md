@@ -217,3 +217,9 @@ Edge(701→703, type=ELEVATOR, weight=8.0, bidirectional=true)
 - 그래프 사용처: [ROUTING.md](ROUTING.md)
 - 검색 색인 매핑 원천: [SEARCH.md](SEARCH.md)
 - 도메인 의사결정 배경: [../DRAFT.md](../DRAFT.md) §2~§5
+
+## 장소 소개 프로필 추가 (2026-10-20)
+
+V8은 기존 건물 `node.id`에 연결되는 `building_profile`과 기존 `facility.id`에 연결되는 `facility_profile`을 추가한다. 별도 장소 식별자를 만들지 않으며 검색·라우팅의 `nodeId`와 `NodeType`은 유지한다. 건물 공식명·소개·출입구·운영시간 및 출처를 그래프 `properties`와 분리하여 일반 지도 편집이나 시설 속성 수정으로 소개가 유실되지 않게 한다.
+
+일반 호실 소개는 조회 시 건물 프로필에서 가져오고 시설은 자체 프로필을 사용한다. 원본 공란을 임의 문구나 시설 0개로 바꾸지 않는다. 상세 계약은 [PLACE_INFO_API.md](../docs/PLACE_INFO_API.md), 데이터 형식·ID 매핑·적재 검증은 [PLACE_CONTENT_IMPORT.md](../docs/PLACE_CONTENT_IMPORT.md)를 참고한다.
