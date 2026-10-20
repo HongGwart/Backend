@@ -123,7 +123,7 @@ public class PlaceInfoService {
                 f==null?null:new FacilitySummary(f.legacyFacilityId(),f.category(),f.onCampus(),f.operatingHoursText()),p.id());
         }
         if(building||p.kind().equals("ROOM")) return new PlaceInfoResponse(selected.id(),building?PlaceKind.BUILDING:PlaceKind.ROOM,
-            p.displayName(),summary,building?null:p.floor(),building?null:p.floorOrder(),building?null:p.roomNumber(),
+            p.displayName(),summary,building?null:selected.floor(),building?null:selected.floorOrder(),building?null:p.roomNumber(),
             b==null?null:b.introduction(),b==null?null:IntroductionSource.BUILDING,b==null?null:b.nodeId(),
             b==null?IntroductionStatus.UNRESOLVED:status(b.introduction()),null,p.id());
         return new PlaceInfoResponse(selected.id(),PlaceKind.UNKNOWN,p.displayName(),null,p.floor(),p.floorOrder(),p.roomNumber(),

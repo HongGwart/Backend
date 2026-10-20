@@ -5,6 +5,7 @@
 ## 실행 조건
 
 - V9 이상 스키마와 장소 호환 서비스가 먼저 배포되어 있어야 한다. 이 도구는 Flyway를 실행하지 않는다.
+- 서로 다른 층의 문을 한 ROOM으로 묶으려면 V10 이상이 필요하다. [복층 호실의 DB 모델·전환 절차](MULTIFLOOR_ROOMS.md)를 함께 확인한다.
 - 새 장소 검색·경로 읽기는 `PLACE_MODEL_ENABLED=false` 상태에서 준비한다.
 - 확정한 장소 범위부터 활성화할 수 있다. 미확정 노드는 장소 UUID를 추정해 만들지 않고 기존 노드 검색으로 보존하며, 보류 목록과 검색 보존 검증을 함께 남긴다.
 - 요청 대상 환경을 먼저 확인하고 DB 백업, 진단 JSON, 검수 manifest, 응답을 보관한다. 다른 환경의 숫자 ID를 복사하지 않는다.
@@ -23,12 +24,15 @@
 | `baselineFingerprint` | 현재 노드·간선·별칭·레이어·시설·소개·장소 관계의 SHA-256 |
 | `counts`, `layerRevisions` | 테이블 건수와 현재 레이어 revision |
 | `roomCandidates` | 건물 부모·층 표기·호실번호로 만든 후보. 실제 노드·이름·층 순서·레이어·현재 장소 ID 포함 |
+| `crossFloorRoomCandidates` | 같은 건물·번호가 서로 다른 `(floor, floorOrder)`에 등장하는 참고 후보. `node_ids`, `floors`, `floor_orders`, `layer_ids`, `place_ids`, `mapped_as_one_room` 포함. 물리적으로 같은 방이라는 판정은 아님 |
 | `unmappedSearchNodes` | 아직 장소에 연결되지 않은 검색 가능 비구조 노드 |
-| `invalidMemberships` | 역할, 물리 타입, 호실/건물/층 소속의 불일치 |
+| `invalidMemberships` | 역할, 물리 타입, 호실/건물/층 소속의 불일치. V10부터 ROOM의 대표 층 일치는 대표 문에 적용하며, 같은 ROOM·층 표기의 순서 충돌도 검출 |
 | `pendingReview` | 같은 건물·층·호실번호의 복수 노드가 하나의 ROOM/FACILITY로 연결되지 않은 후보. 실제 별개 방으로 확인해 여러 ROOM에 연결한 그룹도 포함 |
 | `mappingReadyForActivation` | 위 미매핑·불일치·후보 목록이 모두 비었는지 여부. 자동 활성화 차단 장치나 검색/그래프 활성화 완료 표시가 아님 |
 
 fingerprint에는 감사 시각과 revision, `map_layer_location`, `floor_plan_corners`도 포함한다. 이미지 바이너리는 제외하지만 이미지의 `content_hash`와 배치 메타데이터는 포함한다. 전환 실행 이력과 검색 재시도 큐는 원본 fingerprint에서 제외한다.
+
+`crossFloorRoomCandidates`는 별도 참고 목록으로, 기존 `pendingReview` 및 `mappingReadyForActivation` 판정에 자동 포함하지 않는다. `mapped_as_one_room=true`는 모든 후보 노드가 이미 같은 ROOM으로 연결되어 있다는 뜻이다. 서로 다른 층의 번호가 같더라도 검수 결과 별개 방이면 각 장소를 유지한다.
 
 도면이나 기존 편집 자료로 각 문을 검수한다. `floor`가 같은데 `floor_orders`가 다르거나 여러 레이어에 걸쳐 있으면 자동 확정하지 않는다. 건물의 외부 출입구와 내부 호실 문은 서로 다른 역할로 지정한다. 미검수 후보를 같은 장소로 합치지 않는다.
 

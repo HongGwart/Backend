@@ -1,5 +1,7 @@
 # DATA_MODEL.md — 도메인 데이터 모델
 
+> 현행 장소 모델: 아래 초기 Node 중심 설계 이후 V9에서 논리적 장소(`place`, `place_node`)가 도입되었다. V10부터 ROOM의 대표 층과 각 출입구의 실제 층을 구분하여 복층 호실을 지원한다. 현행 스키마·무결성·API는 [복층 호실 모델](../docs/MULTIFLOOR_ROOMS.md), [장소 API](../docs/PLACE_MODEL_API.md)를 따른다. 아래의 Place 폐기 기록은 초기 설계의 이력이다.
+
 ## 목표 (Goal)
 
 `Node`·`NodeAlias`·`Edge`·`Facility` 네 핵심 엔티티의 DB 스키마와 JPA 매핑을 정의하고, 초기 시드 데이터로 검색·라우팅 개발이 가능한 작은 캠퍼스 그래프를 구축한다. **`Node`가 검색과 라우팅의 단일 단위**이며, 포함 관계는 노드 자기참조로, 편의시설은 노드를 참조하는 속성 테이블로 표현한다. JSONB 컬럼은 동적 속성 확장을 위한 단일 매핑 전략(`@JdbcTypeCode(SqlTypes.JSON)`)으로 일관되게 처리한다.

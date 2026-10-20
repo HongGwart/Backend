@@ -4,6 +4,7 @@ import com.honggwart.map.domain.place.domain.*;
 import com.honggwart.map.domain.placeinfo.application.PlaceInfoService;
 import com.honggwart.map.domain.placeinfo.dto.PlaceInfoDtos.PlaceInfoResponse;
 import com.honggwart.map.global.exception.*;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
@@ -11,9 +12,13 @@ import org.springframework.transaction.annotation.*;
 @Service
 @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
 public class PlaceQueryService {
-    public record Detail(UUID placeId,String kind,String displayName,UUID buildingPlaceId,String floor,Integer floorOrder,
+    public record Detail(UUID placeId,String kind,String displayName,UUID buildingPlaceId,
+                         @Schema(description="ROOM의 대표 출입구 층. 모든 접근 가능 층은 accessFloors를 사용한다.") String floor,
+                         @Schema(description="ROOM의 대표 출입구 층 순서") Integer floorOrder,
                          String roomNumber,String status,boolean searchable,Long legacyNodeId,long version,
-                         List<String> aliases,List<PlaceMember> entrances,PlaceInfoResponse placeInfo,FacilityContent facility) {}
+                         List<String> aliases,List<PlaceMember> entrances,
+                         @Schema(description="실제 출입구의 층 목록. 중복 제거 후 floorOrder, floor 순으로 정렬하며 건물 앵커는 제외한다.")
+                         List<PlaceFloor> accessFloors,PlaceInfoResponse placeInfo,FacilityContent facility) {}
     public record Batch(List<Detail> items,List<UUID> missingPlaceIds) {}
     private final PlaceCatalog catalog;
     private final PlaceInfoService introductions;
@@ -29,6 +34,6 @@ public class PlaceQueryService {
     private Detail detail(PlaceView p){
         return new Detail(p.id(),p.kind(),p.displayName(),p.buildingPlaceId(),p.floor(),p.floorOrder(),p.roomNumber(),p.status(),
             p.searchable(),p.legacyNodeId(),p.version(),p.aliases(),p.members().stream().filter(PlaceMember::access).toList(),
-            p.legacyNodeId()==null?null:introductions.place(p.legacyNodeId()),catalog.facility(p.id()).orElse(null));
+            p.accessFloors(),p.legacyNodeId()==null?null:introductions.place(p.legacyNodeId()),catalog.facility(p.id()).orElse(null));
     }
 }

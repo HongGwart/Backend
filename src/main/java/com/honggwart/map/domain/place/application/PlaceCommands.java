@@ -20,6 +20,7 @@ public class PlaceCommands {
     public record MemberInput(Long nodeId, UUID editorId, String role, boolean primary) {}
     public record FacilityInput(String category, boolean onCampus, String introduction,
                                 String operatingHoursText, String sourceRecordKey, String sourceUrl, String sourceVersion) {}
+    /** For ROOM, floor/floorOrder describe the primary door; other doors may be on other floors. */
     public record PlaceChange(UUID id, Long expectedVersion, String kind, String displayName,
                               UUID buildingPlaceId, String floor, Integer floorOrder, String roomNumber,
                               boolean searchable, String status, List<MemberInput> members,
@@ -112,7 +113,7 @@ public class PlaceCommands {
         if(c.members().stream().anyMatch(Objects::isNull)) invalid("빈 출입구는 허용하지 않습니다.");
         long primary=c.members().stream().filter(MemberInput::primary).count();
         if(primary>1 || ("ACTIVE".equals(c.status())&&primary!=1)) invalid("활성 장소에는 대표 노드가 정확히 하나 필요합니다.");
-        if("ROOM".equals(c.kind())&&(c.buildingPlaceId()==null||blank(c.floor())||c.floorOrder()==null||blank(c.roomNumber()))) invalid("호실에는 건물·층·호실번호가 필요합니다.");
+        if("ROOM".equals(c.kind())&&(c.buildingPlaceId()==null||blank(c.floor())||c.floorOrder()==null||blank(c.roomNumber()))) invalid("호실에는 건물·대표 출입구 층·호실번호가 필요합니다.");
         for(MemberInput m:c.members()) {
             Set<String> roles=switch(c.kind()){case "BUILDING"->Set.of("BUILDING_ANCHOR","BUILDING_ENTRANCE");case "ROOM"->Set.of("ROOM_DOOR");case "FACILITY"->Set.of("FACILITY_ACCESS");default->Set.of("POI_ACCESS");};
             if(m.role()==null||!roles.contains(m.role()))invalid("장소 종류에 맞지 않는 출입구 역할입니다.");
@@ -286,7 +287,7 @@ public class PlaceCommands {
             jdbc.getJdbcTemplate().execute("SET CONSTRAINTS ALL IMMEDIATE");
             jdbc.getJdbcTemplate().execute("SET CONSTRAINTS ALL DEFERRED");
         } catch(org.springframework.dao.DataIntegrityViolationException ex) {
-            throw new CustomException(ErrorCode.PLACE_CONFLICT,"노드 역할·건물·층·호실·대표 또는 프로필 관계가 일치하지 않습니다.");
+            throw new CustomException(ErrorCode.PLACE_CONFLICT,"노드 역할·건물·층·호실·대표 또는 프로필 관계가 일치하지 않습니다. 호실의 대표 층은 대표 출입구와 같아야 합니다.");
         }
     }
     private void publish(Collection<UUID> ids) {

@@ -66,6 +66,8 @@ const destinationKey = (item: SelectedDestination) =>
 
 같은 건물·층·호실 번호 또는 표시명이 같아도 `placeId`가 다르면 서로 다른 장소다. 도면에서 분리된 동명 호실이 존재한다. 클라이언트에서 이름이나 `building/room` 조합만으로 서버 결과를 다시 합치지 않는다.
 
+#30/V10부터 검수한 복층 호실은 여러 층의 문이 같은 `placeId`를 공유할 수 있다. 장소 상세·배치의 `accessFloors: {floor: string, floorOrder: number}[]` 또는 `entrances`로 도면 층을 대조한다. ROOM의 최상위 `floor/floorOrder`는 대표 문의 층이므로 이 값만으로 다른 층의 후보를 제외하지 않는다. 노드 소개 응답은 요청한 문 자체의 층을 유지한다. 변경은 백엔드 계약이며 프런트엔드 적용은 별도다. [복층 호실 계약](MULTIFLOOR_ROOMS.md)을 참고한다.
+
 기존 숫자 노드 기반 선택·즐겨찾기는 계속 사용할 수 있다. UUID 사용으로 전환할 경우 `RouteLocationSelection`, `RouteGuidance` 파라미터, `useRouteButtonProps`, 검색 선택, 출발/도착 바꾸기 동작까지 같은 식별자 모델을 전달해야 한다. 한 화면만 UUID를 저장하고 다음 화면에서 숫자 ID로 캐스팅하면 안 된다.
 
 ## 3. 검색: 장소 결과와 미매핑 결과를 함께 처리

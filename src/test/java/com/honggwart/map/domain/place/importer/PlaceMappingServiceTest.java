@@ -183,6 +183,34 @@ class PlaceMappingServiceTest {
         assertThat(count("place")).isZero();
     }
 
+    @Test
+    void crossFloorCandidatesRequireReviewAndAllLayerRevisionsButPreserveThePhysicalGraph() {
+        jdbc.execute("insert into map_layer(id,name,building_node_id,floor,floor_order,revision) values(11,'TB1',100,'B1',-1,0)");
+        jdbc.execute("update node set floor='B1',floor_order=-1,layer_id=11 where id=102");
+        var before=service.diagnose();
+        assertThat(before.crossFloorRoomCandidates()).singleElement().satisfies(candidate -> {
+            assertThat(candidate.get("node_ids")).isEqualTo(List.of(101L,102L));
+            assertThat(candidate.get("mapped_as_one_room")).isEqualTo(false);
+        });
+        assertThat(before.roomCandidates()).hasSize(2);
+        assertThat(before.pendingReview()).isEmpty();
+        PlaceMappingManifest source=manifest();
+        assertThatThrownBy(()->service.preview(source)).isInstanceOf(CustomException.class)
+                .extracting(e->((CustomException)e).getErrorCode()).isEqualTo(ErrorCode.LAYER_CONFLICT);
+        PlaceMappingManifest reviewed=new PlaceMappingManifest(source.manifestId(),1,source.baselineFingerprint(),
+                source.changes(),Map.of(10L,0L,11L,0L),Map.of(room,"두 층 도면에서 동일 복층 호실의 문으로 검수한 테스트 fixture"));
+        List<Map<String,Object>> physical=jdbc.queryForList("select * from node order by id");
+        var preview=service.preview(reviewed);
+        assertThat(preview.diagnostics().invalidMemberships()).isEmpty();
+        assertThat(preview.diagnostics().crossFloorRoomCandidates()).singleElement()
+                .satisfies(candidate->assertThat(candidate.get("mapped_as_one_room")).isEqualTo(true));
+        assertThat(count("place")).isZero();
+        var applied=service.apply(reviewed);
+        assertThat(applied.diagnostics().mappingReadyForActivation()).isTrue();
+        assertThat(jdbc.queryForList("select * from node order by id")).isEqualTo(physical);
+        assertThat(jdbc.queryForList("select revision from map_layer order by id",Long.class)).containsExactly(1L,1L);
+    }
+
     private PlaceMappingManifest manifest() {
         PlaceChange anchor = new PlaceChange(building, null, "BUILDING", "T동", null, null, null, null, true, "ACTIVE",
                 List.of(new MemberInput(100L, null, "BUILDING_ANCHOR", true)), List.of("공학관"), null);
