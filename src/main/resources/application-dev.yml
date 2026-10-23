@@ -1,0 +1,16 @@
+# 개발 서버 환경.
+spring:
+  config:
+    activate:
+      on-profile: "dev"
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+logging:
+  level:
+    com.honggwart.map.domain.*.api.*: info
+
+honggwart:
+  admin:
+    api-key: ${HONGGWART_ADMIN_API_KEY}

@@ -1,0 +1,20 @@
+{
+  "dynamic": "strict",
+  "properties": {
+    "_class": { "type": "keyword", "index": false },
+    "id": { "type": "keyword", "index": false },
+    "place_id": { "type": "keyword" },
+    "node_id": { "type": "long" },
+    "node_type": { "type": "keyword" },
+    "place_kind": { "type": "keyword" },
+    "display_name": { "type": "keyword" },
+    "entrance_count": { "type": "integer" },
+    "tokens": { "type": "keyword", "normalizer": "place_keyword_normalizer" },
+    "ngram_tokens": {
+      "type": "text",
+      "analyzer": "place_index_analyzer",
+      "search_analyzer": "place_search_analyzer"
+    },
+    "category": { "type": "keyword" }
+  }
+}

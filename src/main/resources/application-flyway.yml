@@ -1,0 +1,13 @@
+# Flyway 마이그레이션. 환경과 무관하게 항상 포함한다.
+#
+# DDL의 단일 출처는 Flyway이고 JPA는 검증만 한다(ddl-auto=validate). 두 곳에서 스키마를
+# 만들면 어느 쪽이 진짜인지 알 수 없게 된다.
+spring:
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+    placeholders:
+      # V2 시드는 과거 통합 테스트 fixture였다. 런타임 DB에서는 V5가 이를 제거하고,
+      # test 프로파일만 application-test.yml에서 false로 덮어써 fixture를 유지한다.
+      remove_seed_data: ${HONGGWART_REMOVE_SEED_DATA:true}

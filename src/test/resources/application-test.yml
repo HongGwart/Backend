@@ -1,0 +1,16 @@
+# 테스트 환경.
+#
+# DB·ES 접속 정보를 두지 않는 이유: Testcontainers 의 @ServiceConnection 이 컨테이너의
+# 실제 호스트·포트를 주입하기 때문이다. 여기에 값을 적으면 오히려 컨테이너와 어긋난다.
+# 그래서 test 그룹도 datasource 프로파일을 끌어오지 않는다(application.yml 참고).
+spring:
+  config:
+    activate:
+      on-profile: "test"
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    placeholders:
+      # 기존 통합 테스트가 검증하는 캠퍼스 그래프는 테스트 fixture로만 유지한다.
+      remove_seed_data: false

@@ -1,0 +1,143 @@
+name: Build and Deploy to Production
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+env:
+  DEPLOY_DIR: /home/ec2-user/prod
+  COMPOSE_FILE: docker-compose.prod.yml
+  IMAGE_NAME: honggwart-server
+  ES_IMAGE_NAME: elasticsearch-nori
+  ES_VERSION: 9.2.8
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      # 체크아웃
+      - name: Checkout a Git repository
+        uses: actions/checkout@v7
+
+      # JDK 21 버전으로 세팅
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      # Gradlew 실행 허용
+      - name: Run chmod to make gradlew executable
+        run: chmod +x ./gradlew
+
+      # Gradle 빌드
+      - name: Build with Gradle
+        run: ./gradlew clean build
+
+      # Docker Hub 로그인
+      - name: Login to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # Docker 메타데이터 추출 (릴리스 태그 vX.Y.Z → 이미지 태그 X.Y.Z, latest 미사용)
+      - name: Extract Docker metadata
+        id: metadata
+        uses: docker/metadata-action@v6
+        env:
+          IMAGE_REPOSITORY: ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}
+        with:
+          images: ${{ env.IMAGE_REPOSITORY }}
+          flavor: |
+            latest=false
+          tags: |
+            type=semver,pattern={{version}}
+
+      # 멀티 아키텍처 지원을 위한 QEMU 설정
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      # 도커 확장 빌드를 위한 Buildx 설정
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # 이미지 빌드 및 Dockerhub에 푸시
+      - name: Docker Build and Push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          tags: ${{ steps.metadata.outputs.tags }}
+
+      # Elasticsearch 커스텀 이미지 태그 계산 (버전-Dockerfile 해시). Dockerfile이 바뀌면 태그도 바뀐다.
+      - name: Resolve Elasticsearch image reference
+        id: es-image
+        env:
+          IMAGE_REPOSITORY: ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.ES_IMAGE_NAME }}
+          DOCKERFILE_HASH: ${{ hashFiles('docker/elasticsearch/Dockerfile') }}
+        run: |
+          echo "reference=${IMAGE_REPOSITORY}:${ES_VERSION}-${DOCKERFILE_HASH:0:12}" >> "$GITHUB_OUTPUT"
+
+      # 같은 태그가 이미 Docker Hub에 있으면 빌드를 건너뛴다
+      - name: Check Elasticsearch image exists
+        id: es-image-exists
+        env:
+          ES_IMAGE_REFERENCE: ${{ steps.es-image.outputs.reference }}
+        run: |
+          if docker manifest inspect "$ES_IMAGE_REFERENCE" > /dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Elasticsearch 커스텀 이미지(Nori·ICU) 빌드 및 Dockerhub에 푸시. EC2에서는 빌드하지 않고 pull만 한다.
+      - name: Docker Build and Push Elasticsearch image
+        if: steps.es-image-exists.outputs.exists != 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: docker/elasticsearch
+          platforms: linux/arm64
+          push: true
+          tags: ${{ steps.es-image.outputs.reference }}
+
+      # docker-compose.yml 파일을 EC2에 복사
+      - name: Copy docker-compose.yml to EC2 via SSH
+        # 액션 내부 timeout이 제한하지 못하는 SSH 연결 협상 대기까지 포함한다.
+        timeout-minutes: 5
+        uses: appleboy/scp-action@v1.0.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USERNAME }}
+          key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          source: ${{ env.COMPOSE_FILE }}
+          target: ${{ env.DEPLOY_DIR }}
+          overwrite: true
+
+      # EC2로 배포
+      - name: Deploy to EC2 Server
+        uses: appleboy/ssh-action@v1.2.5
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          IMAGE_REFERENCE: ${{ steps.metadata.outputs.tags }}
+          ES_IMAGE_REFERENCE: ${{ steps.es-image.outputs.reference }}
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USERNAME }}
+          key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          envs: IMAGE_REFERENCE,ES_IMAGE_REFERENCE
+          # 이미지 다운로드를 포함한 원격 배포 전체 제한 (기본값 10분).
+          command_timeout: 30m
+          script: |
+            set -eu
+            cd ${{ env.DEPLOY_DIR }}
+            echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
+            # 이미지 다운로드 전에 기존 컨테이너를 제거해 메모리를 확보한다. 데이터 볼륨은 보존한다.
+            docker compose -f ${{ env.COMPOSE_FILE }} -p prod down --remove-orphans --timeout 60
+            docker pull "$IMAGE_REFERENCE"
+            docker pull "$ES_IMAGE_REFERENCE"
+            docker compose -f ${{ env.COMPOSE_FILE }} -p prod up -d
+            docker image prune -a -f
