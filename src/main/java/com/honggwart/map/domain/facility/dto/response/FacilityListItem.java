@@ -4,6 +4,11 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.UUID;
 
 /** One canonical facility, regardless of its number of physical access points. */
+@Schema(requiredProperties = {
+        "placeId", "legacyNodeId", "displayName", "category", "onCampus",
+        "buildingPlaceId", "buildingCode", "buildingName", "floor", "floorOrder", "roomNumber",
+        "lat", "lng", "entranceCount", "introduction", "operatingHoursText"
+})
 public record FacilityListItem(
         @Schema(description = "장소 상세 조회 및 길찾기에 사용할 장소 UUID") UUID placeId,
         @Schema(description = "기존 노드 API용 대표 노드 ID") long legacyNodeId,
