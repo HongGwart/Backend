@@ -4,6 +4,8 @@
 
 상세 계약은 [장소 모델 API](PLACE_MODEL_API.md), [소개 API](PLACE_INFO_API.md), 운영 절차는 [전환 문서](PLACE_MODEL_MIGRATION.md)를 함께 참고한다. #13의 실내 비율·엘리베이터 혼잡 표시는 [라우팅 지표 API](ROUTE_INDICATORS_API.md)에 별도로 정리한다. 새 필드는 구현·검증 후 배포할 대상이며 실제 배포 확인 후 연동한다.
 
+#32의 [편의시설 목록 API](FACILITY_LIST_API.md)는 `GET /api/facilities`로 전체, `?category=CAFE`로 카테고리별 목록을 제공하며 `PLACE_MODEL_ENABLED`와 관계없이 조회한다. 배포 확인 후 `편의시설` OpenAPI 태그를 생성 대상에 추가하고 기존 편의시설 더미 목록을 연결해야 한다. `items[].placeId`를 키로 사용하고, nullable 정보·미등록 카테고리의 빈 목록을 처리한다. 사진·실시간 영업 여부·거리 정보는 제공하지 않는다.
+
 ## 현재 코드에서 필요한 변경
 
 아래 경로는 HongGwart 작업 공간 기준이다.

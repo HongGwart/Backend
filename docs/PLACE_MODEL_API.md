@@ -55,6 +55,10 @@
 {"items": [], "missingPlaceIds": ["00000000-0000-0000-0000-000000000001"]}
 ```
 
+### `GET /api/facilities?category=CAFE`
+
+#32의 [편의시설 목록 API](FACILITY_LIST_API.md)는 `category` 생략 시 전체, 지정 시 해당 카테고리의 활성·검색 가능한 시설을 장소당 한 건씩 반환한다. `PLACE_MODEL_ENABLED`와 관계없이 장소·시설 프로필을 조회하며, 교내·교외를 모두 포함한다. 파라미터 검증·nullable 필드·정렬은 전용 문서를 따른다. 코드 계약이며 실제 배포 상태는 별도 확인한다.
+
 ### 기존 API 호환
 
 `GET /api/nodes/{nodeId}`는 요청한 `nodeId`와 물리 `nodeType`을 유지한다. 활성화하면 `placeId`를 추가하고 `entrances`에 해당 장소의 모든 문을 반환한다. 문 항목에 역할·좌표·층을 추가하며 기존 필드 `isPrimary`를 유지한다. 새 장소 API의 `primary`와 필드명이 다름에 유의한다.
