@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -14,6 +15,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 /** Small shared-account guard. Configure HONGGWART_ADMIN_API_KEY outside source control. */
 @Component
+@Profile("!prod")
 public class AdminApiSecurityFilter extends OncePerRequestFilter {
     private final byte[] expected;
     public AdminApiSecurityFilter(@Value("${honggwart.admin.api-key:}") String key) {
