@@ -9,11 +9,18 @@ spring:
   jpa:
     hibernate:
       ddl-auto: validate
+  web:
+    resources:
+      # 이 서버는 JSON API만 제공한다. Swagger WebJar의 직접 접근도 막는다.
+      add-mappings: false
 
 logging:
   level:
     com.honggwart.map.domain.*.api.*: info
 
-honggwart:
-  admin:
-    api-key: ${HONGGWART_ADMIN_API_KEY}
+# 관리자 API는 ProductionApiExposureFilter가 키 유무와 무관하게 404로 차단한다.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

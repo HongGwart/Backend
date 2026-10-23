@@ -6,6 +6,18 @@ independent. A `FLOOR_PLAN` can register several building/floor locations. A
 `SHARED_PATHS` layer has no building, and represents one named path or level;
 overlapping ground paths and elevated passages belong to separate layers.
 
+## Environment availability
+
+The `prod` profile returns 404 for `/api/admin` and every descendant, for all
+HTTP methods and regardless of the admin key. Overlayable editing therefore
+requires a non-production server. The public floor-plan-corner GET and other
+public APIs remain available in production.
+
+Production also disables OpenAPI JSON/YAML, Swagger UI, and static resource
+mappings (including direct Swagger WebJar URLs). `HONGGWART_ADMIN_API_KEY` is
+not required in production. Local/dev admin-key authentication and Swagger
+behavior are unchanged. `docker-compose.prod.yml` selects `prod` explicitly.
+
 ## Client contract
 
 - Query `/api/admin/layers?protocolVersion=2` and
