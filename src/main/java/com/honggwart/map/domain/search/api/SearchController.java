@@ -43,7 +43,7 @@ public class SearchController {
     /**
      * prefix 자동완성.
      *
-     * <p>입력 정규화(NFC·소문자·공백 단일화)는 ES analyzer가 담당하므로 컨트롤러는 trim만 한다.
+     * <p>컨트롤러는 trim 후 검증하고, 검색 서비스가 색인 규칙에 맞춰 NFC·소문자·공백을 정규화한다.
      */
     @Operation(summary = "장소 이름 자동완성",
             description = "장소 기능 활성화 시 장소당 한 항목을 반환합니다. nodeId는 장소의 고정 대표 기존 ID이며, "
