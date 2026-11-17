@@ -57,7 +57,7 @@ public class NodeDocument {
     @Field(name = "tokens", type = FieldType.Keyword)
     private List<String> tokens;
 
-    /** prefix 자동완성용. edge_ngram은 <b>색인 시점에만</b> 적용된다(§2). */
+    /** 형태소 기반 보조 검색용. edge_ngram은 <b>색인 시점에만</b> 적용된다(§2). */
     @Field(name = "ngram_tokens", type = FieldType.Text)
     private List<String> ngramTokens;
 
