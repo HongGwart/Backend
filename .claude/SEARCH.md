@@ -70,8 +70,8 @@ public interface SearchService {
 **Analyzer 설정**:
 
 - 한글 분석기: 1차에는 `nori`(`nori_tokenizer`) 사용. 단 nori는 형태소 분석 중심이라 **NFC 정규화·공백 단일화 같은 전처리를 스스로 보장하지 않으므로**, nori 앞단에 `char_filter`를 두어 선처리한다(아래 settings 참조).
-- `tokens` 필드: 색인 시점에 펼친 모든 표기를 그대로 색인. `keyword` + `normalizer`(공백·소문자 정규화 후 그대로 매칭).
-- `ngram_tokens` 필드: prefix 자동완성용 `text` + `edge_ngram`(min=1, max=10). 색인/질의 analyzer를 분리하고 edge_ngram은 **색인 시점에만** 적용한다.
+- `tokens` 필드: 색인 시점에 펼친 모든 표기를 그대로 색인. `keyword` + `normalizer`이며 `term` 완전 일치와 `prefix` 앞부분 일치에 사용한다.
+- `ngram_tokens` 필드: 형태소 기반 보조 검색용 `text` + `edge_ngram`(min=1, max=10). 색인/질의 analyzer를 분리하고 edge_ngram은 **색인 시점에만** 적용한다. 전체 문자열의 앞부분 일치는 `tokens`를 사용하므로 형태소 분해나 이 필드의 10자 제한에 의존하지 않는다.
 - 동의어 처리는 **색인 시점 토큰 확장에 의존**한다. ES synonym filter는 사용하지 않는다(일관성 단일 원천).
 
 **입력 정규화 (질의·색인 양쪽 공통)**
@@ -182,8 +182,13 @@ public interface SearchService {
 
 ```
 autocomplete(query, limit):
-  1. 질의 정규화(NFC, 소문자, 공백 단일화) — §2의 char_filter 체인(NFC + 공백)과 lowercase 필터가 색인·질의에 동일 적용되므로 클라이언트 측은 trim만.
-  2. ngram_tokens의 AND match와 tokens 완전 일치 boost를 결합.
+  1. 검색 서비스에서 trim, 연속 공백 축소, NFC 정규화, Locale.ROOT 소문자 변환.
+     term/prefix에는 이 문자열을 그대로 사용한다. 공백 제거·오타 보정·초성 생성은 하지 않는다.
+  2. 아래 조건을 constant_score로 감싸고 dis_max(tie_breaker=0)로 가장 높은 점수만 선택한다.
+     - tokens term 완전 일치: 4점
+     - tokens prefix + 건물(place_kind=BUILDING 또는 노드 인덱스의 node_type=SYMBOLIC): 3점
+     - tokens prefix 앞부분 일치: 2점
+     - ngram_tokens AND match 형태소 일치: 1점
   3. 비활성 모드: nodes에서 node_id 중복을 제거하고 반환.
   4. 활성 모드:
      - 한 DB 스냅샷에서 검색 가능한 활성 장소 UUID와 미매핑 searchable node ID 목록 조회.
@@ -200,7 +205,9 @@ findById(nodeId):
 
 매핑된 문을 ES 상위 결과를 가져온 뒤 제거하면 미매핑 후보가 `limit` 밖으로 밀려날 수 있으므로 필터를 먼저 적용한다. 같은 이름의 별개 방과 보류 노드는 독립 결과다. 응답 스키마는 기존 nullable 장소 필드를 그대로 사용한다.
 
-활성 모드는 요청당 SQL 2회와 최대 ES 검색 2회를 수행한다. 두 인덱스의 `_score`는 각자의 문서 통계에서 계산되므로 같은 값이 완전히 같은 관련성을 뜻하지 않는 한계가 있다. 현재는 점수를 그대로 합치고 동률만 고정하며, 운영에서는 지연과 검색 순위를 함께 확인한다.
+활성 모드는 요청당 SQL 2회와 최대 ES 검색 2회를 수행한다. 두 인덱스 모두 동일한 4·3·2·1점 체계를 사용하므로 문서 통계나 반복된 호실 토큰이 일치 단계의 우선순위를 뒤집지 않는다. 같은 단계 안에서는 위의 동점 정렬을 사용한다. `인문사회`는 A·B·C·D동을 소속 호실보다 먼저 반환하고, 정확히 일치하는 호실 표기는 건물의 앞부분 일치보다 우선한다. 일치한 표기의 개수는 점수를 더하지 않는다.
+
+이 변경은 기존 필드의 질의만 바꾸며 DB 데이터·스키마, ES 매핑·분석기, HTTP 응답 구조는 변경하지 않는다. 질의 변경 자체에 재색인은 필요하지 않지만 서버 기동 시 기존 색인 동기화는 실행된다. 별칭은 DB에 등록되어 해당 환경의 ES에 동기화되어 있어야 한다. keyword `prefix`는 ES의 `search.allow_expensive_queries=false` 설정에서 차단될 수 있으며, 애플리케이션은 이 설정을 자동 완화하지 않는다.
 
 ### §6. 전체 재색인
 
@@ -223,6 +230,10 @@ findById(nodeId):
   - `searchable=false`인 WAYPOINT는 색인 대상에서 제외되는지.
 
 ### 통합 테스트 (Testcontainers, ES 컨테이너 사용)
+- `PrefixSearchIntegrationTest`:
+  - 21개 동과 22개 정식 명칭 별칭, 다수의 소속 호실을 합성 데이터로 만들고 장소·기존 노드 검색 양쪽을 검증.
+  - `인문사회`, `이천득`, `제2강의`, `제4공학`의 건물 우선 노출과 완전 일치 호실의 최우선 노출.
+  - Nori 보조 검색, NFC·대소문자·공백 정규화, 10자를 넘는 부분 입력, 기존 호실 표기, 빈/없는 검색어 및 안정적인 limit·동점 정렬.
 - `SearchIntegrationTest`:
   - 시드 데이터 적재 후 `/api/search/autocomplete?q=T`(엔드포인트는 [API.md](API.md)에 정의) 호출 → "공학관 501호", "공학관 401호" 등이 응답에 포함되고, 같은 nodeId의 토큰이 중복으로 나타나지 않는지(distinct).
   - 한글 prefix(`q=공학`) 호출 → 건물·강의실이 모두 후보로 나타나는지.

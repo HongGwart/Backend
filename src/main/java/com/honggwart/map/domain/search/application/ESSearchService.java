@@ -1,15 +1,18 @@
 package com.honggwart.map.domain.search.application;
 
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
 import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.SortOrder;
+import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.elasticsearch.client.elc.NativeQuery;
@@ -41,8 +44,11 @@ public class ESSearchService implements SearchService {
     /** API.md §1 — limit 상한. */
     private static final int MAX_LIMIT = 50;
 
-    /** 완전 일치 토큰에 주는 가산점. prefix 조각보다 정확한 표기를 위로 올린다. */
-    private static final float EXACT_TOKEN_BOOST = 3.0f;
+    /** 인덱스별 문서 통계와 무관하게 같은 일치 단계에는 같은 점수를 부여한다. */
+    private static final float EXACT_TOKEN_SCORE = 4.0f;
+    private static final float BUILDING_PREFIX_SCORE = 3.0f;
+    private static final float PREFIX_SCORE = 2.0f;
+    private static final float MORPHOLOGY_SCORE = 1.0f;
 
     private final ElasticsearchOperations elasticsearchOperations;
     private final NodeRepository nodeRepository;
@@ -64,9 +70,9 @@ public class ESSearchService implements SearchService {
 
     @Override
     public List<NodeSuggestionResponse> autocomplete(String query, int limit) {
-        // 정규화(NFC·소문자·공백 단일화)는 §2의 char_filter와 lowercase 필터가 색인·질의에 동일하게
-        // 적용하므로 클라이언트 측은 trim만 한다.
-        String text = query == null ? "" : query.trim();
+        // Literal term/prefix queries must use the same normalization as indexed tokens.
+        String text = query == null ? "" : Normalizer.normalize(query.trim().replaceAll(" +", " "),
+                Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
         if (text.isEmpty()) {
             return List.of();
         }
@@ -139,32 +145,41 @@ public class ESSearchService implements SearchService {
     }
 
     private NativeQuery searchQuery(String text, int size, String identityField, List<FieldValue> eligibleIds) {
+        Query exact = Query.of(query -> query.term(term -> term.field("tokens").value(text)));
+        Query prefix = Query.of(query -> query.prefix(term -> term.field("tokens").value(text)));
+        boolean placeIndex = "place_id".equals(identityField);
+        Query buildingPrefix = Query.of(query -> query.bool(bool -> bool
+                .filter(prefix)
+                .filter(filter -> filter.term(term -> term
+                        .field(placeIndex ? "place_kind" : "node_type")
+                        .value(placeIndex ? "BUILDING" : "SYMBOLIC")))));
+        // Keep Nori matches as a fallback, including matches within a stored name.
+        // AND prevents an unrelated candidate from matching just one query token.
+        Query morphology = Query.of(query -> query.match(match -> match
+                .field("ngram_tokens").query(text)
+                .operator(co.elastic.clients.elasticsearch._types.query_dsl.Operator.And)));
+
         return NativeQuery.builder()
                 .withQuery(builder -> builder.bool(bool -> bool
                         .filter(filter -> eligibleIds == null
                                 ? filter.matchAll(all -> all)
                                 : filter.terms(terms -> terms.field(identityField)
                                         .terms(values -> values.value(eligibleIds))))
-                        // ngram_tokens는 색인 시점에 edge_ngram이 걸려 있어 평범한 match가 곧 prefix 매칭이다.
-                        // 질의에까지 ngram을 적용하면 매칭이 어긋난다(§2 "edge_ngram은 색인 전용").
-                        //
-                        // operator=AND인 이유: 기본값 OR이면 질의 토큰 중 하나만 걸려도 히트라
-                        // '임시별칭'이 '임시색인검증노드'를 끌어온다(둘 다 '임시'를 포함). 자동완성에서
-                        // 이 느슨함은 무관한 후보를 섞어 넣는다. §5가 제안하는 bool_prefix도
-                        // "마지막 항만 prefix, 나머지는 모두 일치"라 AND 쪽에 가깝다.
-                        .should(should -> should.match(match -> match
-                                .field("ngram_tokens")
-                                .query(text)
-                                .operator(co.elastic.clients.elasticsearch._types.query_dsl.Operator.And)))
-                        .should(should -> should.match(match -> match
-                                .field("tokens")
-                                .query(text)
-                                .boost(EXACT_TOKEN_BOOST)))
-                        .minimumShouldMatch("1")))
+                        // Only the strongest match counts. Room token repetition and
+                        // differing node/place index statistics cannot reverse the tiers.
+                        .must(must -> must.disMax(disMax -> disMax.tieBreaker(0.0).queries(
+                                scored(exact, EXACT_TOKEN_SCORE),
+                                scored(buildingPrefix, BUILDING_PREFIX_SCORE),
+                                scored(prefix, PREFIX_SCORE),
+                                scored(morphology, MORPHOLOGY_SCORE))))))
                 .withPageable(PageRequest.of(0, size))
                 .withSort(sort -> sort.score(score -> score.order(SortOrder.Desc)))
                 .withSort(sort -> sort.field(field -> field.field(identityField).order(SortOrder.Asc)))
                 .build();
+    }
+
+    private static Query scored(Query filter, float score) {
+        return Query.of(query -> query.constantScore(constant -> constant.filter(filter).boost(score)));
     }
 
     @Override
