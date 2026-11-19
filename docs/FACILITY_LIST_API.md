@@ -95,6 +95,8 @@ curl --get '<API_BASE_URL>/api/facilities' --data-urlencode 'category=CAFE'
 
 시설 상세는 `GET /api/places/{placeId}`, 장소 길찾기는 `GET /api/route?...&toPlaceId={placeId}`로 연결한다. 장소 UUID 길찾기에는 기존과 같이 `PLACE_MODEL_ENABLED=true`가 필요하다. 대표 `legacyNodeId`와 `lat/lng`는 목록 표시·기존 API 호환용이며 길찾기가 반드시 그 문을 선택한다는 뜻이 아니다. 실제 도착 문은 경로 응답의 `usedNodeId`를 따른다.
 
-사진, 현재 영업 여부(`openNow`), 사용자와의 거리, 거리순 정렬은 제공하지 않는다. 더미 값을 API 결과로 간주하거나 운영시간 문자열만으로 실시간 영업 여부를 확정하지 않는다. 프런트엔드는 배포 확인 후 `편의시설` OpenAPI 태그를 생성 대상에 포함하고 카테고리 버튼의 값을 저장된 코드와 연결해야 한다. 알 수 없는 카테고리와 nullable 필드도 처리한다.
+이 목록 응답에는 사진 URL이 없다. `items[].placeId`를 [사진 조회 API](PLACE_PHOTO_API.md)에 전달해 정렬된 사진 목록을 받고 첫 번째 사진을 대표 이미지로 사용한다. URL 만료 처리는 [사진 프런트엔드 인계](PLACE_PHOTO_FRONTEND_HANDOFF.md)를 따른다.
+
+현재 영업 여부(`openNow`), 사용자와의 거리, 거리순 정렬은 제공하지 않는다. 더미 값을 API 결과로 간주하거나 운영시간 문자열만으로 실시간 영업 여부를 확정하지 않는다. 프런트엔드는 배포 확인 후 `편의시설` OpenAPI 태그를 생성 대상에 포함하고 카테고리 버튼의 값을 저장된 코드와 연결해야 한다. 알 수 없는 카테고리와 nullable 필드도 처리한다.
 
 관련 계약: [장소 모델 API](PLACE_MODEL_API.md), [프런트엔드 인계](PLACE_MODEL_FRONTEND_HANDOFF.md).

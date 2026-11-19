@@ -6,6 +6,8 @@
 
 #32의 [편의시설 목록 API](FACILITY_LIST_API.md)는 `GET /api/facilities`로 전체, `?category=CAFE`로 카테고리별 목록을 제공하며 `PLACE_MODEL_ENABLED`와 관계없이 조회한다. 배포 확인 후 `편의시설` OpenAPI 태그를 생성 대상에 추가하고 기존 편의시설 더미 목록을 연결해야 한다. `items[].placeId`를 키로 사용하고, nullable 정보·미등록 카테고리의 빈 목록을 처리한다. 사진·실시간 영업 여부·거리 정보는 제공하지 않는다.
 
+#39의 사진은 목록·소개 응답과 분리한 [장소 사진 조회 API](PLACE_PHOTO_API.md)로 제공한다. 기존 `placeId`에 등록한 R2 파일의 URL과 만료 시각을 반환한다. 건물·시설 상세, 대표 썸네일, 즐겨찾기의 ID 연결과 URL 갱신은 [사진 프런트엔드 인계](PLACE_PHOTO_FRONTEND_HANDOFF.md)를 따른다.
+
 ## 현재 코드에서 필요한 변경
 
 아래 경로는 HongGwart 작업 공간 기준이다.
