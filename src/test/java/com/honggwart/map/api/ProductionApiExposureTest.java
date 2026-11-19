@@ -17,6 +17,9 @@ import com.honggwart.map.domain.facility.application.AdminFacilityService;
 import com.honggwart.map.domain.layer.api.FloorPlanCornerController;
 import com.honggwart.map.domain.layer.application.FloorPlanCornerService;
 import com.honggwart.map.domain.layer.dto.FloorPlanCornerDtos.Response;
+import com.honggwart.map.domain.photo.api.PlacePhotoController;
+import com.honggwart.map.domain.photo.application.PlacePhotoService;
+import com.honggwart.map.domain.photo.dto.PlacePhotoDtos.PlacePhotosResponse;
 import com.honggwart.map.global.config.AdminApiSecurityFilter;
 import com.honggwart.map.global.config.OpenApiConfig;
 import com.honggwart.map.global.config.ProductionApiExposureFilter;
@@ -24,6 +27,7 @@ import com.honggwart.map.global.config.WebConfig;
 import com.honggwart.map.global.exception.GlobalExceptionHandler;
 import java.util.List;
 import java.util.Properties;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -57,6 +61,7 @@ class ProductionApiExposureTest {
     @Autowired @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping mappings;
     @MockitoBean AdminFacilityService facilities;
     @MockitoBean FloorPlanCornerService corners;
+    @MockitoBean PlacePhotoService photos;
 
     @Test
     void productionConfigurationDisablesAdminAuthenticationAndDocumentationInfrastructure() {
@@ -126,6 +131,18 @@ class ProductionApiExposureTest {
     }
 
     @Test
+    void photoLookupRemainsPublicInProduction() throws Exception {
+        UUID placeId = UUID.randomUUID();
+        when(photos.get(placeId)).thenReturn(new PlacePhotosResponse(placeId, List.of()));
+        mvc.perform(get("/api/places/{placeId}/photos", placeId))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.placeId").value(placeId.toString()))
+                .andExpect(jsonPath("$.photos").isEmpty());
+        verify(photos).get(placeId);
+    }
+
+    @Test
     void swaggerAndOpenApiIncludingBundledWebjarAssetsAreUnavailable() throws Exception {
         Properties metadata = new Properties();
         try (var input = new ClassPathResource("META-INF/maven/org.webjars/swagger-ui/pom.properties")
@@ -161,7 +178,7 @@ class ProductionApiExposureTest {
     })
     @Import({ProductionApiExposureFilter.class, AdminApiSecurityFilter.class, WebConfig.class,
             OpenApiConfig.class, GlobalExceptionHandler.class, AdminFacilityController.class,
-            FloorPlanCornerController.class})
+            FloorPlanCornerController.class, PlacePhotoController.class})
     static class WebApplication {
     }
 }
