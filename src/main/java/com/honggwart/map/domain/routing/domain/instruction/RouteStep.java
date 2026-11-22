@@ -13,7 +13,7 @@ import com.honggwart.map.domain.graph.domain.EdgeType;
  *                      <b>수직 이동 step과 출발지 = 목적지일 때는 null</b>이다 — 수평 방위가 정의되지
  *                      않는데 0.0으로 채우면 "정북"이라는 틀린 신호가 되기 때문이다.
  * @param polylineRange 이 step이 덮는 polyline 인덱스 구간 {@code [start, end]}.
- *                      출발·도착·회전·건물 출입 이벤트는 {@code [i, i]}이고 거리·시간이 0이다.
+ *                      출발·도착·건물 출입 이벤트는 {@code [i, i]}이고 거리·시간이 0이다.
  *                      실제 이동은 WALK/FLOOR_CHANGE가 담으며 보행 곡선은 WALK 구간에 흡수된다.
  */
 public record RouteStep(

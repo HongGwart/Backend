@@ -24,10 +24,11 @@ import com.honggwart.map.domain.routing.domain.graph.GraphSnapshot;
  * 노드 자체로 실내·실외를 단정하지 않는다.
  *
  * <h2>step은 경로를 빈틈없이 분할한다</h2>
- * 출발·도착·회전·건물 출입은 {@code [i, i]}인 지점 이벤트로 거리와 시간이 0이다.
+ * 출발·도착·건물 출입은 {@code [i, i]}인 지점 이벤트로 거리와 시간이 0이다.
  * 실제 이동은 {@code WALK} 또는 {@code FLOOR_CHANGE}가 담는다. 층 이동의 끝은 마지막
  * 수직 간선의 도착 지점이며, 안내 지점과 층 이동 사이의 보행은 WALK로 채운다.
- * 인접한 step끼리 끝 인덱스를 공유하고, step 거리 합은 경로 전체 거리와 같다.
+ * 실외 갈림길의 회전은 해당 WALK의 문구에 담는다. 인접한 step끼리 끝 인덱스를 공유하고,
+ * step 거리 합은 경로 전체 거리와 같다.
  *
  * <h2>FLOOR_CHANGE는 층 변화가 아니라 이동 수단으로 판정한다</h2>
  * 실외(0)와 지상 출입구(1)는 floor가 다르므로 "인접 노드의 floor 변화"를 그대로 쓰면 건물에
@@ -37,10 +38,7 @@ import com.honggwart.map.domain.routing.domain.graph.GraphSnapshot;
  */
 public final class StepExtractor {
 
-    /** 이하는 직진으로 간주 — 지시를 만들지 않는다. */
-    private static final double STRAIGHT_EPSILON_DEGREES = 20.0;
-
-    /** 이상이면 회전 step을 만든다. */
+    /** 갈림길에서 이 각도 이상 꺾으면 보행 안내에 회전 방향을 포함한다. */
     private static final double TURN_THRESHOLD_DEGREES = 45.0;
 
     private StepExtractor() {
@@ -61,7 +59,7 @@ public final class StepExtractor {
         List<Traversal> segments = segments(graph, nodePath, edges);
         List<Event> events = new ArrayList<>();
         events.add(new Event(0, StepType.DEPART, null));
-        events.addAll(transitionAndTurnEvents(graph, nodePath, segments));
+        events.addAll(transitionEvents(segments));
         events.add(new Event(nodeCount - 1, StepType.ARRIVE, null));
         events.addAll(floorChangeEvents(segments));
 
@@ -166,10 +164,9 @@ public final class StepExtractor {
         return events;
     }
 
-    private static List<Event> transitionAndTurnEvents(GraphSnapshot graph, List<Long> nodePath,
-                                                       List<Traversal> segments) {
+    private static List<Event> transitionEvents(List<Traversal> segments) {
         List<Event> events = new ArrayList<>();
-        for (int i = 1; i <= nodePath.size() - 2; i++) {
+        for (int i = 1; i < segments.size(); i++) {
             Traversal before = segments.get(i - 1);
             Traversal after = segments.get(i);
             EdgeRef incoming = before.edge();
@@ -187,32 +184,9 @@ public final class StepExtractor {
 
             if (!incoming.indoor() && outgoing.indoor()) {
                 events.add(new Event(i, StepType.ENTER_BUILDING, null));
-                continue;
-            }
-            if (incoming.indoor() && !outgoing.indoor()) {
+            } else if (incoming.indoor() && !outgoing.indoor()) {
                 events.add(new Event(i, StepType.EXIT_BUILDING, null));
-                continue;
             }
-            // 실내 회전 무시: 진입·진출 중 하나라도 실내면 회전 지시를 만들지 않는다.
-            // 경계 노드도 여기 걸리지 않는데, 그 지점은 이미 ENTER/EXIT로 안내되므로
-            // 회전을 겹쳐 줄 필요가 없다.
-            if (incoming.indoor() || outgoing.indoor()) {
-                continue;
-            }
-            // 수직 이동에는 평면 진행 방향이 없다. 층 이동 중간에 가짜 회전 이벤트를 만들지 않는다.
-            if (incoming.isVerticalTransport() || outgoing.isVerticalTransport()) {
-                continue;
-            }
-            double delta = BearingCalculator.turnDelta(
-                    graph.node(nodePath.get(i - 1)),
-                    graph.node(nodePath.get(i)),
-                    graph.node(nodePath.get(i + 1)));
-            if (delta >= TURN_THRESHOLD_DEGREES) {
-                events.add(new Event(i, StepType.TURN_RIGHT, null));
-            } else if (delta <= -TURN_THRESHOLD_DEGREES) {
-                events.add(new Event(i, StepType.TURN_LEFT, null));
-            }
-            // ε < |Δ| < τ 는 직진으로 흡수된다(완만한 곡선이 step을 만들지 않는 이유).
         }
         return events;
     }
@@ -220,7 +194,9 @@ public final class StepExtractor {
     private static List<RouteStep> buildSteps(GraphSnapshot graph, List<Long> nodePath,
                                               List<Long> edgePath, List<Traversal> segments, List<Event> events) {
         List<RouteStep> steps = new ArrayList<>(events.size());
-        for (Event event : events) {
+        for (int i = 0; i < events.size(); i++) {
+            Event event = events.get(i);
+            Event next = i + 1 < events.size() ? events.get(i + 1) : null;
             int start = event.index();
             int end = event.endIndex();
 
@@ -233,7 +209,7 @@ public final class StepExtractor {
             GraphNode startNode = graph.node(nodePath.get(start));
             steps.add(new RouteStep(
                     event.type(),
-                    InstructionWriter.write(graph, event, nodePath, segments),
+                    InstructionWriter.write(graph, event, next, nodePath, segments),
                     startNode.lat(),
                     startNode.lng(),
                     bearing(graph, nodePath, edgePath, start),
@@ -362,20 +338,26 @@ public final class StepExtractor {
     /** 안내 문구 생성. */
     private static final class InstructionWriter {
 
+        private static final int MAX_COMBINED_LABEL_LENGTH = 18;
+
         private InstructionWriter() {
         }
 
-        static String write(GraphSnapshot graph, Event event, List<Long> nodePath, List<Traversal> segments) {
+        static String write(GraphSnapshot graph, Event event, Event next,
+                            List<Long> nodePath, List<Traversal> segments) {
             GraphNode node = graph.node(nodePath.get(event.index()));
+            // 앱은 지점 뒤 WALK를 합칠 때 지점 문구를 쓰고, 마지막 구간에는 목적지명을 직접 붙인다.
+            String nextDoor = next != null && next.type() == StepType.WALK && next.endIndex() < nodePath.size() - 1
+                    ? doorName(graph, graph.node(nodePath.get(next.endIndex()))) : null;
             return switch (event.type()) {
-                case DEPART -> depart(graph, node);
+                case DEPART -> nextDoor == null ? depart(graph, node)
+                        : toward(qualifiedName(graph, node), "출발", nextDoor);
                 case ARRIVE -> arrive(graph, nodePath);
-                case ENTER_BUILDING -> enterBuilding(segments.get(event.index()));
-                case EXIT_BUILDING -> exitBuilding(segments.get(event.index() - 1), segments.get(event.index()));
+                case ENTER_BUILDING -> enterBuilding(segments.get(event.index()), doorName(graph, node), nextDoor);
+                case EXIT_BUILDING -> exitBuilding(segments.get(event.index() - 1), segments.get(event.index()),
+                        doorName(graph, node), nextDoor);
                 case FLOOR_CHANGE -> floorChange(event.meta());
-                case WALK -> event.index() > 0
-                        && segments.get(event.index() - 1).edge().edgeType() == EdgeType.ELEVATOR
-                        ? "엘리베이터에서 내려 이동하세요" : "경로를 따라 걸어가세요";
+                case WALK -> walk(graph, event, segments);
                 case TURN_LEFT -> "좌회전 후 직진하세요";
                 case TURN_RIGHT -> "우회전 후 직진하세요";
             };
@@ -392,22 +374,95 @@ public final class StepExtractor {
             return label == null ? "목적지에 도착했습니다" : label + "에 도착했습니다";
         }
 
-        private static String enterBuilding(Traversal segment) {
+        private static String enterBuilding(Traversal segment, String door, String nextDoor) {
             GraphNode building = segment.building();
             if (segment.shared()) {
-                return "실내 공용 통로로 이동하세요";
+                return nextDoor == null ? "실내 공용 통로로 이동하세요" : "공용 통로 → " + nextDoor;
+            }
+            if (nextDoor != null) {
+                return toward(door, "실내", nextDoor);
+            }
+            if (door != null) {
+                return door + " 진입";
             }
             return building == null || building.name() == null
                     ? "건물 안으로 들어가세요"
                     : building.name() + " 안으로 들어가세요";
         }
 
-        private static String exitBuilding(Traversal before, Traversal after) {
+        private static String exitBuilding(Traversal before, Traversal after, String door, String nextDoor) {
             if (after.edge().indoor()) {
+                if (nextDoor != null) {
+                    return "공용 통로 → " + nextDoor;
+                }
                 String name = before.building() == null ? null : before.building().name();
                 return name == null ? "공용 통로로 이동하세요" : name + "에서 공용 통로로 이동하세요";
             }
+            if (nextDoor != null) {
+                return toward(door, "실외", nextDoor);
+            }
+            if (door != null) {
+                return door + "에서 밖으로";
+            }
             return before.shared() ? "실외 경로로 이동하세요" : "건물 밖으로 나가세요";
+        }
+
+        /** 두 지점명이 모두 짧을 때만 출발 지점도 함께 표시한다. */
+        private static String toward(String from, String fallback, String door) {
+            String start = from != null && from.length() + door.length() <= MAX_COMBINED_LABEL_LENGTH ? from : fallback;
+            return start + " → " + door;
+        }
+
+        private static String walk(GraphSnapshot graph, Event event, List<Traversal> segments) {
+            int start = event.index();
+            int end = event.endIndex();
+            boolean dismount = start > 0 && segments.get(start - 1).edge().edgeType() == EdgeType.ELEVATOR;
+            List<String> directions = new ArrayList<>();
+            double meters = 0;
+            for (int i = start + 1; i < end; i++) {
+                Traversal before = segments.get(i - 1);
+                Traversal after = segments.get(i);
+                meters += before.edge().walkingDistanceMeters();
+                String turn = outdoorTurn(graph, before, after);
+                if (turn != null) {
+                    directions.add(Math.round(meters) + "m 지점에서 " + turn);
+                }
+            }
+            if (directions.isEmpty()) {
+                return dismount ? "엘리베이터에서 내려 이동하세요" : "경로를 따라 걸어가세요";
+            }
+            String prefix = dismount ? "엘리베이터에서 내려 " : "";
+            return prefix + "구간 시작부터 " + String.join(", ", directions) + "하세요";
+        }
+
+        private static String outdoorTurn(GraphSnapshot graph, Traversal before, Traversal after) {
+            if (before.edge().indoor() || after.edge().indoor()
+                    || before.edge().isVerticalTransport() || after.edge().isVerticalTransport()) {
+                return null;
+            }
+            GraphNode from = before.from();
+            GraphNode junction = before.to();
+            GraphNode to = after.to();
+            // 같은 좌표에 겹친 노드 사이에는 방위가 없다.
+            if ((from.lat() == junction.lat() && from.lng() == junction.lng())
+                    || (to.lat() == junction.lat() && to.lng() == junction.lng())) {
+                return null;
+            }
+            double delta = BearingCalculator.turnDelta(from, junction, to);
+            if (Math.abs(delta) < TURN_THRESHOLD_DEGREES) {
+                return null;
+            }
+            // 단방향·평행 간선도 실제로 다른 곳으로 나갈 수 있어야 갈림길이다.
+            boolean hasAlternative = graph.neighbors(junction.id()).stream().mapToLong(EdgeRef::toNodeId)
+                    .anyMatch(id -> id != from.id() && id != junction.id() && id != to.id());
+            return hasAlternative ? (delta > 0 ? "우회전" : "좌회전") : null;
+        }
+
+        private static String doorName(GraphSnapshot graph, GraphNode node) {
+            if (node.nodeType() != NodeType.ENTRANCE) {
+                return null;
+            }
+            return qualifiedName(graph, node);
         }
 
         private static String floorChange(RouteStep.FloorChangeMeta meta) {
@@ -429,15 +484,24 @@ public final class StepExtractor {
          * 알 수 없다. API.md 예시의 "공학관 정문에서 출발합니다"가 이 보정을 전제한다.
          */
         private static String qualifiedName(GraphSnapshot graph, GraphNode node) {
-            String own = node.displayName() != null ? node.displayName() : node.name();
-            if (own == null) {
+            String own = node.displayName() != null && !node.displayName().isBlank() ? node.displayName() : node.name();
+            if (own == null || own.isBlank()) {
                 return null;
             }
             if (node.nodeType() != NodeType.ENTRANCE) {
                 return own;
             }
             GraphNode building = graph.symbolicAncestor(node.id());
-            return building == null || building.name() == null ? own : building.name() + " " + own;
+            if (building == null || building.name() == null || own.startsWith(building.name())) {
+                return own;
+            }
+            // "B1 북동측 출입구"처럼 이미 건물·층이 표시된 출입구는 그대로 읽는다.
+            String buildingName = building.name();
+            if (buildingName.endsWith("동") && node.floor() != null
+                    && own.startsWith(buildingName.substring(0, buildingName.length() - 1) + node.floor() + " ")) {
+                return own;
+            }
+            return buildingName + " " + own;
         }
     }
 

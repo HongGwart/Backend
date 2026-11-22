@@ -59,7 +59,7 @@ public record RouteResponse(
             EndpointDto to,
             @Schema(description = "지도에 그릴 경로 좌표열. 경로가 지나는 노드를 순서대로 모두 담는다.")
             List<PolylinePointDto> polyline,
-            @Schema(description = "출발·도착·회전·건물 출입은 거리 0인 지점 이벤트, WALK·FLOOR_CHANGE는 실제 이동 구간이다. "
+            @Schema(description = "출발·도착·건물 출입은 거리 0인 지점 이벤트, WALK·FLOOR_CHANGE는 실제 이동 구간이다. "
                     + "step들의 polylineRange가 polyline 전체를 빈틈없이 나눈다.")
             List<StepDto> steps
     ) {
@@ -184,7 +184,7 @@ public record RouteResponse(
                     allowableValues = {"DEPART", "TURN_LEFT", "TURN_RIGHT", "ENTER_BUILDING", "EXIT_BUILDING",
                             "FLOOR_CHANGE", "WALK", "ARRIVE"})
             String type,
-            @Schema(description = "사용자에게 보여 줄 안내 문구")
+            @Schema(description = "사용자에게 보여 줄 안내 문구. WALK에는 구간 시작점부터 실외 갈림길까지의 거리와 회전 방향을 순서대로 표시한다.")
             String instruction,
             @Schema(description = "step이 시작하는 지점의 위도. polyline[polylineRange[0]]과 같은 점이다.")
             double lat,
