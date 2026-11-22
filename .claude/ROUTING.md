@@ -43,7 +43,7 @@ public enum RoutingMode { SHORTEST, INDOOR_PREFERRED, STAIR_AVOIDANCE }
 | DOOR         | ×1.0     | ×1.0             | ×1.0            |
 
 - 시드 데이터로 검증 후 튜닝한다(모드별 배수는 WeightPolicy, 시간 상수는 TravelTimePolicy에서 관리).
-- `TravelTimePolicy`: 평지는 `weight / 1.2`, 계단은 **이동 층수×16초**, 엘리베이터는 **탑승마다 30초 대기 + 문 개폐 5초×2 + 이동 층수×4초**다. 층수는 비교 가능한 구간의 `floorOrder` 차이의 절댓값이며 층별 간선 수와 무관하다. 층 비교가 불가능한 공용 구간과 층 순서값이 같은 계단은 이동 부분만 기존 `weight / 1.2`로 추정한다. 계단은 상승·하강에 같은 식을 쓰며, 층별 간선과 여러 층을 직접 잇는 간선의 시간은 같다.
+- `TravelTimePolicy`는 평지 보행 시간을 `weight / 1.2`로 계산한다. 층 차이를 알면 계단은 **이동 층수×16초**, 엘리베이터는 **탑승마다 30초 대기 + 문 개폐 5초×2 + 이동 층수×4초**다. 이동 층수는 두 끝점의 `floorOrder` 차이의 절댓값이다. 계단은 상승·하강에 같은 식을 쓰며, 층별 간선과 여러 층을 직접 잇는 간선의 시간은 같다. 층을 비교할 수 없거나 층 순서값이 같은 계단은 저장된 거리(m)를 0.8m/s로 나눈다. 12m 계단이면 15초다. 층을 비교할 수 없는 공용 엘리베이터 구간의 이동 시간은 `weight / 1.2`다.
 - 계단·엘리베이터 탐색 비용은 위 시간 × 1.2 × 모드 배수다. 계단 2→3층은 16초로 SHORTEST 비용 23.04(16×1.2×1.2), STAIR_AVOIDANCE 비용 153.6(16×1.2×8.0)이며 응답 시간은 모드에 관계없이 16초다. 초와 보행 미터를 그대로 더하지 않는다. 2→5층 연속 탑승은 52초, SHORTEST 비용은 62.4, STAIR_AVOIDANCE 비용은 49.92다. 응답 시간은 모드 할인과 무관하게 52초다.
 - 대기·문 개폐 비용은 `Traversal.sameTransportRun`으로 판정한 연속 탑승마다 한 번 부과한다. 안내 생성·예상 시간·탐색이 동일한 경계를 사용한다. 중간층은 통과만 하고 보행/환승/방향 변경 등으로 탑승이 끊기면 다시 부과한다.
 
@@ -83,7 +83,7 @@ public enum RoutingMode { SHORTEST, INDOOR_PREFERRED, STAIR_AVOIDANCE }
 출력: List<Long> nodePath, List<Long> edgePath, double totalWeight, Long usedSource, Long usedTarget
 ```
 
-- `weight`는 `TravelTimePolicy.costWeight(previousTraversal, currentTraversal) * WeightPolicy.multiplier(edge.type, mode)`다. 평지 간선은 기존 Edge.weight, 계단은 층당 16초, 엘리베이터는 대기·문 개폐·층 이동 시간을 환산한다.
+- `weight`는 `TravelTimePolicy.costWeight(previousTraversal, currentTraversal) * WeightPolicy.multiplier(edge.type, mode)`다. 평지 간선에는 Edge.weight를 쓴다. 계단·엘리베이터에는 위 이동 시간 정책으로 계산한 초를 탐색 비용으로 환산한다.
 - 탐색 상태는 `(nodeId, incomingElevatorEdgeId)`다. 보행으로 도착한 상태와 엘리베이터 탑승 중인 상태를 구분하며, 출발지는 탑승 전 상태다. 같은 노드까지 더 싼 보행 경로가 있어도 탑승 중 경로를 버리지 않아 이후 층에서 최적인 경로를 보존한다. 역방향도 실제 진행 방향으로 탑승 경계를 판정한다.
 - 가상 노드는 음수 id(예: -1, -2)로 표현하거나 별도 sentinel.
 - PriorityQueue 비교는 누적 weight 오름차순.

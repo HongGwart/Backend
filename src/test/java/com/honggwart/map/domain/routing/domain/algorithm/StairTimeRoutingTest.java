@@ -36,14 +36,14 @@ class StairTimeRoutingTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void unknownOrSameFloorStairsKeepDistanceBasedEstimate(boolean shared) {
+    void unknownOrSameFloorStairsUseStairSpeedForTimeAndCost(boolean shared) {
         List<GraphNode> nodes = shared
                 ? List.of(unknownFloor(1), unknownFloor(2))
                 : List.of(node(1, 37.55, 126.92, 0), node(2, 37.551, 126.92, 0));
         GraphSnapshot graph = GraphSnapshot.of(nodes, List.of(edge(11, 1, 2, 12, EdgeType.STAIR, false)));
         Dijkstra.Result result = Dijkstra.search(graph, List.of(1L), List.of(2L), RoutingMode.SHORTEST).orElseThrow();
-        assertThat(result.totalCost()).isCloseTo(14.4, within(1e-9));
-        assertThat(TravelTimePolicy.seconds(graph, result.nodePath(), result.edgePath(), 0, 1)).isEqualTo(10);
+        assertThat(result.totalCost()).isCloseTo(21.6, within(1e-9));
+        assertThat(TravelTimePolicy.seconds(graph, result.nodePath(), result.edgePath(), 0, 1)).isEqualTo(15);
     }
 
     private static GraphNode unknownFloor(long id) {

@@ -9,6 +9,7 @@ import com.honggwart.map.domain.routing.domain.graph.Traversal;
 /** 모드 배수 적용 전 예상 이동 시간. 엘리베이터의 고정 비용은 연속 탑승마다 한 번만 더한다. */
 public final class TravelTimePolicy {
     public static final double WALKING_SPEED_MPS = 1.2;
+    private static final double STAIR_SPEED_MPS = 0.8;
     private static final double ELEVATOR_WAIT_SECONDS = 30;
     private static final double ELEVATOR_DOOR_SECONDS = 5;
     private static final double ELEVATOR_SECONDS_PER_FLOOR = 4;
@@ -20,19 +21,15 @@ public final class TravelTimePolicy {
         if (!current.edge().isVerticalTransport()) {
             return current.edge().weight() / WALKING_SPEED_MPS;
         }
-        double movement = current.edge().weight() / WALKING_SPEED_MPS;
-        if (!current.shared() && current.from().floor() != null && current.to().floor() != null) {
-            long floors = Math.abs((long) current.to().floorOrder() - current.from().floorOrder());
-            // 옥외 계단처럼 양 끝의 층 순서값이 같은 계단은 거리 기반 시간을 유지한다.
-            if (floors > 0 || current.edge().edgeType() == EdgeType.ELEVATOR) {
-                movement = floors * (current.edge().edgeType() == EdgeType.STAIR
-                        ? STAIR_SECONDS_PER_FLOOR : ELEVATOR_SECONDS_PER_FLOOR);
-            }
-        }
-        // 공용 구간은 층/높이를 추론하지 않고 기존 거리 기반 이동 시간을 사용한다.
+        boolean comparableFloors = !current.shared()
+                && current.from().floor() != null && current.to().floor() != null;
+        long floors = comparableFloors
+                ? Math.abs((long) current.to().floorOrder() - current.from().floorOrder()) : 0;
         if (current.edge().edgeType() == EdgeType.STAIR) {
-            return movement;
+            return floors > 0 ? floors * STAIR_SECONDS_PER_FLOOR : current.edge().weight() / STAIR_SPEED_MPS;
         }
+        double movement = comparableFloors
+                ? floors * ELEVATOR_SECONDS_PER_FLOOR : current.edge().weight() / WALKING_SPEED_MPS;
         boolean boarding = previous == null || !previous.sameTransportRun(current);
         return movement + (boarding ? ELEVATOR_WAIT_SECONDS + 2 * ELEVATOR_DOOR_SECONDS : 0);
     }
