@@ -47,20 +47,18 @@ class SeedStepExtractionTest extends IntegrationTest {
         assertThat(steps).extracting(RouteStep::type).containsExactly(
                 StepType.DEPART, StepType.WALK,
                 StepType.EXIT_BUILDING, StepType.WALK,   // 후문(12)에서 실내 → 실외
-                StepType.TURN_RIGHT, StepType.WALK, // 305에서 북북동(19°) → 동(90°), Δ=+71°
                 StepType.ENTER_BUILDING, StepType.WALK, // 학생회관 정문(31)에서 실외 → 실내
                 StepType.ARRIVE);
     }
 
     @Test
-    @DisplayName("완만한 곡선 구간(307 → 309 → 305)에서는 회전 step이 생기지 않는다")
-    void gentleCurveOnSeedProducesNoTurn() {
+    @DisplayName("후문에서 정문까지 보행 한 구간 안에 305번 갈림길의 우회전만 남는다")
+    void walkingInstructionMentionsOnlySeedFork() {
         List<RouteStep> steps = stepsFor(공학관_101호, 학생회관_카페, RoutingMode.SHORTEST);
 
-        // 각 구간의 Δ가 20° 미만이라 직진으로 흡수된다 — 회전은 305에서 딱 한 번뿐이어야 한다.
-        assertThat(steps).filteredOn(step ->
-                        step.type() == StepType.TURN_LEFT || step.type() == StepType.TURN_RIGHT)
-                .hasSize(1);
+        RouteStep outdoorWalk = steps.get(3);
+        assertThat(outdoorWalk.polylineRange()).isEqualTo(new RouteStep.PolylineRange(2, 6));
+        assertThat(outdoorWalk.instruction()).containsOnlyOnce("우회전").doesNotContain("좌회전");
     }
 
     @Test

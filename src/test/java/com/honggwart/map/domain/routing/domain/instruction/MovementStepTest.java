@@ -15,7 +15,7 @@ import com.honggwart.map.domain.routing.domain.graph.GraphSnapshot;
 
 class MovementStepTest {
     @Test
-    void departureTurnAndArrivalArePointsBetweenWalkingSegments() {
+    void oneWalkingRangeOwnsDistanceAndTimeThroughABend() {
         GraphSnapshot graph = GraphSnapshot.of(List.of(
                         node(1, 37.55, 126.92, 0), node(2, 37.551, 126.92, 0),
                         node(3, 37.551, 126.921, 0)),
@@ -24,9 +24,9 @@ class MovementStepTest {
         List<RouteStep> steps = StepExtractor.extract(graph, List.of(1L, 2L, 3L), List.of(11L, 12L));
 
         assertThat(steps).extracting(RouteStep::type).containsExactly(
-                StepType.DEPART, StepType.WALK, StepType.TURN_RIGHT, StepType.WALK, StepType.ARRIVE);
-        assertThat(steps).extracting(RouteStep::distanceMeters).containsExactly(0.0, 12.0, 0.0, 24.0, 0.0);
-        assertThat(steps).extracting(RouteStep::durationSeconds).containsExactly(0L, 10L, 0L, 20L, 0L);
+                StepType.DEPART, StepType.WALK, StepType.ARRIVE);
+        assertThat(steps).extracting(RouteStep::distanceMeters).containsExactly(0.0, 36.0, 0.0);
+        assertThat(steps).extracting(RouteStep::durationSeconds).containsExactly(0L, 30L, 0L);
         assertPartition(steps, 2);
     }
 
