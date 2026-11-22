@@ -14,6 +14,7 @@ import java.util.Optional;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import com.honggwart.map.domain.graph.domain.EdgeType;
@@ -23,6 +24,7 @@ import com.honggwart.map.domain.routing.api.RouteController;
 import com.honggwart.map.domain.routing.application.GraphRegistry;
 import com.honggwart.map.domain.routing.application.RouteService;
 import com.honggwart.map.domain.routing.domain.graph.EdgeRef;
+import com.honggwart.map.domain.routing.domain.graph.GraphNode;
 import com.honggwart.map.domain.routing.domain.graph.GraphSnapshot;
 
 class StairRouteApiTest {
@@ -42,15 +44,7 @@ class StairRouteApiTest {
         } else {
             edges.add(edge(12, 2, 4, 20, EdgeType.STAIR, true));
         }
-        GraphRegistry registry = mock(GraphRegistry.class);
-        when(registry.snapshot()).thenReturn(GraphSnapshot.of(nodes, edges));
-        NodeRepository repository = mock(NodeRepository.class);
-        for (var node : nodes) {
-            when(repository.findById(node.id())).thenReturn(Optional.of(Node.builder()
-                    .id(node.id()).nodeType(node.nodeType()).build()));
-        }
-        var mvc = MockMvcBuilders.standaloneSetup(new RouteController(new RouteService(registry, repository))).build();
-        var response = mvc.perform(get("/api/route").param("fromNodeId", "1").param("toNodeId", "5"))
+        var response = routeApi(nodes, edges).perform(get("/api/route").param("fromNodeId", "1").param("toNodeId", "5"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.routes.length()").value(3));
         for (int i = 0; i < 3; i++) {
@@ -73,5 +67,33 @@ class StairRouteApiTest {
                     .andExpect(jsonPath(route + ".steps[2].polylineRange[1]").value(split ? 3 : 2))
                     .andExpect(jsonPath(route + ".steps[3].durationSeconds").value(20));
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"STAIR,15", "OUTDOOR_PATH,10"})
+    void sameFloorOutdoorTravelTimeReflectsEdgeTypeInEveryMode(EdgeType type, int seconds) throws Exception {
+        var nodes = List.of(node(1, 37.55, 126.92, 1), node(2, 37.5501, 126.92, 1));
+        var edges = List.of(edge(11, 1, 2, 12, type, false));
+        var response = routeApi(nodes, edges).perform(get("/api/route").param("fromNodeId", "1").param("toNodeId", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.routes.length()").value(3));
+        for (int i = 0; i < 3; i++) {
+            String route = "$.routes[" + i + "]";
+            response.andExpect(jsonPath(route + ".summary.distanceMeters").value(12.0))
+                    .andExpect(jsonPath(route + ".summary.durationSeconds").value(seconds))
+                    .andExpect(jsonPath(route + ".steps[1].distanceMeters").value(12.0))
+                    .andExpect(jsonPath(route + ".steps[1].durationSeconds").value(seconds));
+        }
+    }
+
+    private static MockMvc routeApi(List<GraphNode> nodes, List<EdgeRef> edges) {
+        GraphRegistry registry = mock(GraphRegistry.class);
+        when(registry.snapshot()).thenReturn(GraphSnapshot.of(nodes, edges));
+        NodeRepository repository = mock(NodeRepository.class);
+        for (var node : nodes) {
+            when(repository.findById(node.id())).thenReturn(Optional.of(Node.builder()
+                    .id(node.id()).nodeType(node.nodeType()).build()));
+        }
+        return MockMvcBuilders.standaloneSetup(new RouteController(new RouteService(registry, repository))).build();
     }
 }
