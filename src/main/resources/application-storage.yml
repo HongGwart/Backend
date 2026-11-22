@@ -1,0 +1,23 @@
+# dev/prod에서는 사진 전용 버킷의 실제 설정을 주입한다.
+# 누락값은 빈 값으로 바인딩해 R2StorageProperties 검증으로 기동을 막는다.
+# 기본값이 없으면 String 프로퍼티에 미해결 ${...} 문구가 그대로 바인딩될 수 있다.
+storage:
+  r2:
+    endpoint: ${R2_ENDPOINT:}
+    bucket: ${R2_BUCKET:}
+    access-key-id: ${R2_ACCESS_KEY_ID:}
+    secret-access-key: ${R2_SECRET_ACCESS_KEY:}
+    download-url-ttl: ${R2_DOWNLOAD_URL_TTL:15m}
+---
+spring:
+  config:
+    activate:
+      on-profile: local
+
+# 서명은 네트워크 연결 없이 생성된다. 실제 사진 확인 시 환경변수로 덮어쓸 수 있다.
+storage:
+  r2:
+    endpoint: ${R2_ENDPOINT:https://r2.local.invalid}
+    bucket: ${R2_BUCKET:local-photos}
+    access-key-id: ${R2_ACCESS_KEY_ID:local-access-key}
+    secret-access-key: ${R2_SECRET_ACCESS_KEY:local-secret-key}

@@ -3,7 +3,7 @@
 # 두 축으로 나뉜다.
 #   - 환경 프로파일 (local/dev/prod/test): SPRING_PROFILES_ACTIVE 로 하나 고른다.
 #     각 그룹이 공용 datasource 프로파일을 함께 끌어온다.
-#   - 관심사 프로파일 (elasticsearch/flyway): 환경과 무관하게 항상 포함한다.
+#   - 관심사 프로파일 (elasticsearch/flyway/storage): 환경과 무관하게 항상 포함한다.
 #
 # profiles.active 의 기본값은 gdsc-server에는 없는 항목이다. gdsc는 배포·실행 시점에
 # SPRING_PROFILES_ACTIVE 를 항상 넣어주지만 여기서는 SPRING_PROFILES_ACTIVE 없이
@@ -25,6 +25,7 @@ spring:
     include:
       - elasticsearch
       - flyway
+      - storage
 
 logging:
   level:

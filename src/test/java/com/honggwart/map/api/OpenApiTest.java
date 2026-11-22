@@ -77,6 +77,28 @@ class OpenApiTest extends IntegrationTest {
     }
 
     @Test
+    void photoContractsDescribeOrderedArraysExpiryAndBoundedBatchInput() throws Exception {
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/places/{placeId}/photos'].get.responses['200'].content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/PlacePhotosResponse"))
+                .andExpect(jsonPath("$.paths['/api/places/{placeId}/photos'].get.responses['404'].content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/ErrorResponse"))
+                .andExpect(jsonPath("$.paths['/api/place-photos'].get.responses['200'].content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/PlacePhotoBatchResponse"))
+                .andExpect(jsonPath("$.paths['/api/place-photos'].get.parameters[0].schema.maxItems").value(100))
+                .andExpect(jsonPath("$.components.schemas.PlacePhotosResponse.required",
+                        org.hamcrest.Matchers.containsInAnyOrder("placeId", "photos")))
+                .andExpect(jsonPath("$.components.schemas.PlacePhotosResponse.properties.photos.type").value("array"))
+                .andExpect(jsonPath("$.components.schemas.PhotoResponse.required",
+                        org.hamcrest.Matchers.containsInAnyOrder("url", "expiresAt")))
+                .andExpect(jsonPath("$.components.schemas.PhotoResponse.properties.expiresAt.type").value("string"))
+                .andExpect(jsonPath("$.components.schemas.PhotoResponse.properties.expiresAt.format").value("date-time"))
+                .andExpect(jsonPath("$.components.schemas.PhotoResponse.properties.objectKey").doesNotExist())
+                .andExpect(jsonPath("$.paths['/api/photos/download-url']").doesNotExist());
+    }
+
+    @Test
     void swaggerUiIsAvailableWithoutAnAdminKey() throws Exception {
         mvc.perform(get("/swagger-ui.html")).andExpect(status().is3xxRedirection());
         mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk())

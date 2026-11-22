@@ -54,8 +54,8 @@ class StepExtractorTest {
     }
 
     @Test
-    @DisplayName("실외 좌회전 1회(양쪽 간선 실외) → TURN_LEFT 1개")
-    void outdoorLeftTurnProducesStep() {
+    @DisplayName("외길이 왼쪽으로 꺾여도 보행 안내는 한 구간이다")
+    void bendWithoutAlternativeDoesNotAddTurnCue() {
         List<RouteStep> steps = extract(
                 List.of(node(1, 37.5510, 126.9250, 0),
                         node(2, 37.5513, 126.9250, 0),   // 북진
@@ -64,22 +64,29 @@ class StepExtractorTest {
                         edge(102, 2, 3, 40, EdgeType.OUTDOOR_PATH, false)));
 
         assertThat(steps).extracting(RouteStep::type)
-                .containsExactly(StepType.DEPART, StepType.WALK, StepType.TURN_LEFT, StepType.WALK, StepType.ARRIVE);
-        assertThat(steps.get(2).instruction()).isEqualTo("좌회전 후 직진하세요");
+                .containsExactly(StepType.DEPART, StepType.WALK, StepType.ARRIVE);
+        assertThat(steps.get(1).instruction()).doesNotContain("좌회전", "우회전");
     }
 
     @Test
-    @DisplayName("실외 우회전 1회 → TURN_RIGHT 1개")
-    void outdoorRightTurnProducesStep() {
-        List<RouteStep> steps = extract(
+    @DisplayName("실외 갈림길 회전은 WALK 문구에서 갈림길까지의 거리와 함께 안내한다")
+    void outdoorForkAddsDirectionToWalkingInstruction() {
+        GraphSnapshot graph = GraphSnapshot.of(
                 List.of(node(1, 37.5510, 126.9250, 0),
                         node(2, 37.5513, 126.9250, 0),
-                        node(3, 37.5513, 126.9255, 0)),  // 동진 → 우회전
+                        node(3, 37.5513, 126.9255, 0),
+                        node(4, 37.5516, 126.9250, 0)),
                 List.of(edge(101, 1, 2, 30, EdgeType.OUTDOOR_PATH, false),
-                        edge(102, 2, 3, 40, EdgeType.OUTDOOR_PATH, false)));
+                        edge(102, 2, 3, 40, EdgeType.OUTDOOR_PATH, false),
+                        edge(103, 2, 4, 20, EdgeType.OUTDOOR_PATH, false)));
 
+        List<RouteStep> steps = StepExtractor.extract(graph, List.of(1L, 2L, 3L), List.of(101L, 102L));
         assertThat(steps).extracting(RouteStep::type)
-                .containsExactly(StepType.DEPART, StepType.WALK, StepType.TURN_RIGHT, StepType.WALK, StepType.ARRIVE);
+                .containsExactly(StepType.DEPART, StepType.WALK, StepType.ARRIVE);
+        assertThat(steps.get(1).instruction()).contains("30m", "우회전").doesNotContain("좌회전");
+
+        List<RouteStep> reverse = StepExtractor.extract(graph, List.of(3L, 2L, 1L), List.of(102L, 101L));
+        assertThat(reverse.get(1).instruction()).contains("40m", "좌회전").doesNotContain("우회전");
     }
 
     @Test
@@ -315,7 +322,7 @@ class StepExtractorTest {
         assertThat(enter.context().indoor()).isTrue();
         assertThat(enter.context().buildingNodeId()).isEqualTo(1L);
         assertThat(enter.context().buildingName()).isEqualTo("공학관");
-        assertThat(enter.instruction()).isEqualTo("공학관 안으로 들어가세요");
+        assertThat(enter.instruction()).contains("공학관", "정문");
     }
 
     @Test
@@ -333,6 +340,10 @@ class StepExtractorTest {
         // "정문에서 출발합니다"로는 어느 건물인지 알 수 없다.
         assertThat(steps.getFirst().instruction()).isEqualTo("공학관 정문에서 출발합니다");
         assertThat(steps.getLast().instruction()).isEqualTo("학생회관 카페에 도착했습니다");
+
+        List<RouteStep> reverse = StepExtractor.extract(graph, List.of(50L, 11L), List.of(101L));
+        assertThat(reverse.getFirst().instruction()).isEqualTo("학생회관 카페에서 출발합니다");
+        assertThat(reverse.getLast().instruction()).isEqualTo("공학관 정문에 도착했습니다");
     }
 
     @Test
@@ -435,7 +446,7 @@ class StepExtractorTest {
     }
 
     @Test
-    @DisplayName("bearing은 회전 이후 방향이고 ARRIVE는 직전 구간 방위를 복사한다")
+    @DisplayName("보행의 bearing은 처음 진행 방향이고 ARRIVE는 마지막 간선의 방향이다")
     void bearingIsOutgoingDirectionAndArriveCopiesPrevious() {
         List<RouteStep> steps = extract(
                 List.of(node(1, 37.5510, 126.9250, 0),
@@ -445,12 +456,10 @@ class StepExtractorTest {
                         edge(102, 2, 3, 40, EdgeType.OUTDOOR_PATH, false)));
 
         assertThat(steps).extracting(RouteStep::type)
-                .containsExactly(StepType.DEPART, StepType.WALK, StepType.TURN_LEFT, StepType.WALK, StepType.ARRIVE);
+                .containsExactly(StepType.DEPART, StepType.WALK, StepType.ARRIVE);
         assertThat(steps.getFirst().bearing()).isEqualTo(0.0, within(0.1));
-        // 좌회전 step의 방위는 회전을 마친 뒤 향하는 방향이다 — 화살표를 그 방향으로 돌린다.
-        assertThat(steps.get(2).bearing()).isEqualTo(270.0, within(0.1));
-        // ARRIVE는 덮는 구간이 없으므로 마지막으로 진행하던 방향을 그대로 쓴다.
-        assertThat(steps.getLast().bearing()).isEqualTo(steps.get(3).bearing());
+        assertThat(steps.get(1).bearing()).isEqualTo(0.0, within(0.1));
+        assertThat(steps.getLast().bearing()).isEqualTo(270.0, within(0.1));
     }
 
     @Test

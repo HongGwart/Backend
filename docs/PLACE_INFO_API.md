@@ -4,6 +4,8 @@
 
 자료 적재 절차와 미확정 항목은 [장소 소개 데이터 적재](PLACE_CONTENT_IMPORT.md)를 참고한다. Swagger UI와 `/v3/api-docs`에도 아래 계약이 노출된다.
 
+사진은 소개 응답에 넣지 않고 별도의 [장소 사진 조회 API](PLACE_PHOTO_API.md)로 제공한다. 장소 모델이 연결된 건물·노드 소개 응답의 `placeId`를 사용하며, 미매핑으로 `placeId`가 없으면 사진 ID를 추정하지 않는다. 화면별 연결은 [사진 프런트엔드 인계](PLACE_PHOTO_FRONTEND_HANDOFF.md)를 참고한다.
+
 ## 엔드포인트
 
 | 메서드·경로 | 용도 | 성공 응답 |
