@@ -9,6 +9,7 @@ import java.util.stream.Collectors;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.multipart.MultipartFile;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -179,11 +180,8 @@ public class LayerWorkspaceService {
         if (!layer.getName().equals(request.confirmationName())) validation("삭제 확인 이름이 일치하지 않습니다.");
         List<Node> owned = nodes.findAllByLayerIdOrderById(id);
         Set<Long> ownedIds = owned.stream().map(Node::getId).collect(Collectors.toSet());
-        for (Edge edge : edges.findAllWithNodes()) {
-            if ((ownedIds.contains(edge.getFromNode().getId()) || ownedIds.contains(edge.getToNode().getId()))
-                    && (edge.getLayer() == null || edge.getLayer().getId() != id))
-                validation("다른 작업 화면에서 연결 중인 노드가 있습니다. 연결을 먼저 삭제하세요.");
-        }
+        if (!ownedIds.isEmpty() && !edges.findForeignIncidentWithNodes(id, ownedIds).isEmpty())
+            validation("다른 작업 화면에서 연결 중인 노드가 있습니다. 연결을 먼저 삭제하세요.");
         entityManager.flush();
         if (hasPlaceChanges(request.placeChanges())) places.apply(request.placeChanges(), Map.of());
         places.beforeDelete(ownedIds);
@@ -202,6 +200,20 @@ public class LayerWorkspaceService {
     @Transactional(readOnly = true)
     public Snapshot snapshot(long id, Integer protocolVersion) {
         MapLayer layer = find(id); requireProtocol(layer, protocolVersion); return snapshotOf(layer, protocolVersion);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Revision revision(long id, Integer protocolVersion) {
+        MapLayer layer = find(id); requireProtocol(layer, protocolVersion);
+        // Protocol 3 also depends on logical places shared across layers. Keep
+        // that established dependency contract until it has a scalar query too.
+        if (isV3(protocolVersion)) {
+            Snapshot snapshot = snapshotOf(layer, protocolVersion);
+            return new Revision(id, snapshot.revision(), snapshot.referenceRevisions(), 3);
+        }
+        Map<Long,Long> references = new LinkedHashMap<>();
+        for (Object[] row : layers.findReferenceRevisions(id)) references.put((Long)row[0], (Long)row[1]);
+        return new Revision(id, layer.getRevision(), references, 2);
     }
 
     @Transactional
@@ -336,9 +348,8 @@ public class LayerWorkspaceService {
                 validation("LineString이 참조하는 Point는 먼저 선에서 분리해야 삭제할 수 있습니다: " + ref.editorId);
         List<Node> removed = oldNodes.stream().filter(n -> n.getEditorId() == null || !candidates.containsKey(n.getEditorId())).toList();
         Set<Long> removedIds = removed.stream().map(Node::getId).collect(Collectors.toSet());
-        List<Edge> incidentForeign = edges.findAllWithNodes().stream()
-                .filter(e -> e.getLayer() == null || e.getLayer().getId() != id)
-                .filter(e -> initiallyOwnedIds.contains(e.getFromNode().getId()) || initiallyOwnedIds.contains(e.getToNode().getId())).toList();
+        List<Edge> incidentForeign = initiallyOwnedIds.isEmpty() ? List.of()
+                : edges.findForeignIncidentWithNodes(id, initiallyOwnedIds);
         for (Edge edge : incidentForeign) {
             entityManager.refresh(edge);
             if (removedIds.contains(edge.getFromNode().getId()) || removedIds.contains(edge.getToNode().getId()))
@@ -347,9 +358,13 @@ public class LayerWorkspaceService {
         }
         Map<UUID,Node> current = new LinkedHashMap<>();
         Set<Long> changedNodeIds = new HashSet<>();
+        List<Node> persistedChanges = new ArrayList<>();
         for (UUID editorId : candidates.keySet()) {
             Node node = byEditor.get(editorId); PointSpec point = pointSpecs.get(editorId);
             Coord c = resolved.get(editorId); NodeLocation location = checkedLocation(layer,nodeLocations.get(editorId));
+            boolean changed = node == null || Double.compare(c.lng, node.getLng()) != 0
+                    || Double.compare(c.lat, node.getLat()) != 0
+                    || !nodeLocation(node).equals(location) || pointChanges(node, point);
             if (node == null) node = Node.builder().layer(layer).editorId(editorId).nodeType(NodeType.WAYPOINT).build();
             else if (meters(c,new Coord(node.getLng(),node.getLat())) > COORD_EPSILON_METERS
                     || !nodeLocation(node).equals(location) || pointChanges(node,point)) changedNodeIds.add(node.getId());
@@ -368,6 +383,7 @@ public class LayerWorkspaceService {
             }
             if (node.getNodeType() == NodeType.SYMBOLIC) validation("상징 건물 노드는 경로 Point로 저장할 수 없습니다.");
             validateSearchable(node); current.put(editorId,nodes.save(node));
+            if (changed) persistedChanges.add(node);
         }
         Set<Long> retainedEdges = new HashSet<>();
         for (LineSpec line : lineSpecs) {
@@ -415,8 +431,8 @@ public class LayerWorkspaceService {
         }
         layer.setDefaultLocation(locationMap(selectedDefault)); applyImageTransforms(layer,request.images());
         for (Long affected : affectedOwners) bump(locked.get(affected));
-        publish(current.values(),removed); edges.flush(); nodes.flush(); layers.flush();
-        places.nodesSaved(current.values().stream().map(Node::getId).toList());
+        publish(persistedChanges,removed); edges.flush(); nodes.flush(); layers.flush();
+        places.nodesSaved(persistedChanges.stream().map(Node::getId).toList());
         return snapshotOf(layer, request.protocolVersion());
     }
 
@@ -559,7 +575,7 @@ public class LayerWorkspaceService {
         }
         Map<String,Object> collection = new LinkedHashMap<>(); collection.put("type","FeatureCollection"); collection.put("features",features);
         return new Snapshot(layer.getId(),layer.getRevision(),collection,
-                images.findAllByLayerIdOrderByCreatedAtAsc(layer.getId()).stream().map(this::imageMeta).toList(),
+                images.findMetadataByLayerId(layer.getId()).stream().map(i -> imageMeta(layer.getId(), i)).toList(),
                 isV3(protocolVersion) ? 3 : 2,defaultLocation(layer),revisions,
                 references.values().stream().map(n -> pointFeature(n,true,placeByNode)).toList(),
                 locationList(layer), catalogue.stream().filter(place -> visiblePlaces.contains(place.id())).toList());
@@ -670,14 +686,22 @@ public class LayerWorkspaceService {
     }
 
     private void applyImageTransforms(MapLayer layer, List<ImageTransform> transforms) {
-        if (transforms == null) return;
-        Map<UUID,OverlayImage> owned = images.findAllByLayerIdOrderByCreatedAtAsc(layer.getId()).stream()
-                .collect(Collectors.toMap(OverlayImage::getId, image -> image));
-        for (ImageTransform t : transforms) {
-            OverlayImage image = owned.get(t.id()); if (image == null) validation("레이어에 없는 이미지입니다: " + t.id());
-            image.setOpacity(Math.clamp(t.opacity(), 0, 1)); image.setScale(t.scale()); image.setRotation(t.rotation());
-            image.setX(t.x()); image.setY(t.y()); image.setNaturalWidth(t.naturalWidth()); image.setNaturalHeight(t.naturalHeight());
-            image.setGeo(t.geo() == null ? new LinkedHashMap<>() : t.geo());
+        if (transforms == null || transforms.isEmpty()) return;
+        Map<UUID,OverlayImageRepository.Metadata> owned = images.findMetadataByLayerId(layer.getId()).stream()
+                .collect(Collectors.toMap(OverlayImageRepository.Metadata::getId, image -> image));
+        Map<UUID,ImageTransform> latest = new LinkedHashMap<>();
+        for (ImageTransform transform : transforms) latest.put(transform.id(), transform);
+        for (ImageTransform t : latest.values()) {
+            OverlayImageRepository.Metadata image = owned.get(t.id());
+            if (image == null) validation("레이어에 없는 이미지입니다: " + t.id());
+            double opacity = Math.clamp(t.opacity(), 0, 1);
+            Map<String,Object> geo = t.geo() == null ? new LinkedHashMap<>() : t.geo();
+            if (Double.compare(image.getOpacity(), opacity) == 0 && Double.compare(image.getScale(), t.scale()) == 0
+                    && Double.compare(image.getRotation(), t.rotation()) == 0 && Double.compare(image.getX(), t.x()) == 0
+                    && Double.compare(image.getY(), t.y()) == 0 && image.getNaturalWidth() == t.naturalWidth()
+                    && image.getNaturalHeight() == t.naturalHeight() && Objects.equals(image.getGeo(), geo)) continue;
+            if (images.updateTransform(layer.getId(), t.id(), opacity, t.scale(), t.rotation(), t.x(), t.y(),
+                    t.naturalWidth(), t.naturalHeight(), geo) != 1) validation("레이어에 없는 이미지입니다: " + t.id());
         }
     }
 
@@ -725,7 +749,7 @@ public class LayerWorkspaceService {
     private static boolean isV3(Integer version) { return version != null && version == 3; }
     private void requireProtocol(MapLayer layer,Integer version) {
         if (version != null && version != 1 && version != 2 && version != 3) validation("지원하지 않는 protocolVersion입니다.");
-        if (requiresV2(layer) && !isV2(version)) validation("이 작업 화면에는 protocolVersion=2를 지원하는 Overlayable이 필요합니다.");
+        if (!isV2(version) && requiresV2(layer)) validation("이 작업 화면에는 protocolVersion=2를 지원하는 Overlayable이 필요합니다.");
     }
     private static boolean hasPlaceChanges(ChangeSet changes) {
         return changes != null && changes.places() != null && !changes.places().isEmpty();
@@ -913,6 +937,11 @@ public class LayerWorkspaceService {
     private ImageMeta imageMeta(OverlayImage i) { return new ImageMeta(i.getId(), i.getName(), i.getContentType(), i.getSizeBytes(), i.getContentHash(),
             "/api/admin/layers/%d/images/%s/content".formatted(i.getLayer().getId(), i.getId()), i.getOpacity(), i.getScale(), i.getRotation(),
             i.getX(), i.getY(), i.getNaturalWidth(), i.getNaturalHeight(), i.getGeo()); }
+    private ImageMeta imageMeta(long layerId, OverlayImageRepository.Metadata i) {
+        return new ImageMeta(i.getId(), i.getName(), i.getContentType(), i.getSizeBytes(), i.getContentHash(),
+                "/api/admin/layers/%d/images/%s/content".formatted(layerId, i.getId()), i.getOpacity(), i.getScale(), i.getRotation(),
+                i.getX(), i.getY(), i.getNaturalWidth(), i.getNaturalHeight(), i.getGeo());
+    }
     private void publish(Collection<Node> changed, Collection<Node> removed) {
         changed.forEach(n -> events.publishEvent(new NodePersistedEvent(n.getId())));
         removed.forEach(n -> events.publishEvent(new NodeDeletedEvent(n.getId())));
