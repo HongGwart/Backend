@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -48,12 +49,12 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 
 /** Loads the real prod configuration and web auto-configuration without any DB or ES connection. */
 @SpringBootTest(classes = ProductionApiExposureTest.WebApplication.class,
-        properties = "honggwart.admin.api-key=production-disabled-test-key")
+        properties = "honggwart.admin.api-key=production-test-key")
 @ActiveProfiles("prod")
 @AutoConfigureMockMvc
 class ProductionApiExposureTest {
     private static final String KEY_HEADER = "X-Honggwart-Admin-Key";
-    private static final String KEY = "production-disabled-test-key";
+    private static final String KEY = "production-test-key";
 
     @Autowired MockMvc mvc;
     @Autowired ApplicationContext context;
@@ -64,9 +65,9 @@ class ProductionApiExposureTest {
     @MockitoBean PlacePhotoService photos;
 
     @Test
-    void productionConfigurationDisablesAdminAuthenticationAndDocumentationInfrastructure() {
+    void productionConfigurationKeepsAdminAuthenticationAndDisablesDocumentation() {
         assertThat(context.getBeansOfType(ProductionApiExposureFilter.class)).hasSize(1);
-        assertThat(context.getBeansOfType(AdminApiSecurityFilter.class)).isEmpty();
+        assertThat(context.getBeansOfType(AdminApiSecurityFilter.class)).hasSize(1);
         assertThat(environment.getProperty("springdoc.api-docs.enabled", Boolean.class)).isFalse();
         assertThat(environment.getProperty("springdoc.swagger-ui.enabled", Boolean.class)).isFalse();
         assertThat(environment.getProperty("spring.web.resources.add-mappings", Boolean.class)).isFalse();
@@ -76,45 +77,43 @@ class ProductionApiExposureTest {
     }
 
     @Test
-    void adminNamespaceIsHiddenForEveryHttpMethodEvenWithTheConfiguredKey() throws Exception {
-        for (String path : List.of("/api/admin", "/api/admin/", "/api/admin/facilities/1",
-                "/api/admin/future-resource")) {
+    void adminApiRejectsMissingAndWrongKeysForEveryHttpMethod() throws Exception {
+        for (String path : List.of("/api/admin", "/api/admin/facilities/1", "/api/admin/future-resource")) {
             for (HttpMethod method : HttpMethod.values()) {
-                mvc.perform(request(method, path)).andExpect(status().isNotFound());
-                mvc.perform(request(method, path).header(KEY_HEADER, KEY))
-                        .andExpect(status().isNotFound());
+                if (method == HttpMethod.OPTIONS) continue;
+                mvc.perform(request(method, path)).andExpect(status().isUnauthorized());
+                mvc.perform(request(method, path).header(KEY_HEADER, "wrong"))
+                        .andExpect(status().isUnauthorized());
             }
         }
-        mvc.perform(get("/backend/api/admin/facilities/1").contextPath("/backend")
-                        .header(KEY_HEADER, KEY))
-                .andExpect(status().isNotFound());
+        mvc.perform(get("/backend/api/admin/facilities/1").contextPath("/backend"))
+                .andExpect(status().isUnauthorized());
         verifyNoInteractions(facilities, corners);
     }
 
     @Test
-    void adminPreflightIsHiddenBeforeCorsCanAdvertiseTheEndpoint() throws Exception {
+    void adminApiAcceptsTheConfiguredKey() throws Exception {
+        mvc.perform(delete("/api/admin/facilities/1").header(KEY_HEADER, KEY))
+                .andExpect(status().is2xxSuccessful());
+        verify(facilities).deleteFacility(1L);
+    }
+
+    @Test
+    void adminPreflightIsAnsweredForTheEditorOrigin() throws Exception {
         mvc.perform(options("/api/admin/facilities/1")
                         .header("Origin", "https://geojson.io")
                         .header("Access-Control-Request-Method", "DELETE")
                         .header("Access-Control-Request-Headers", KEY_HEADER))
-                .andExpect(status().isNotFound())
-                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "https://geojson.io"));
         verifyNoInteractions(facilities, corners);
     }
 
     @Test
-    void mixedPublicAndAdminControllerCannotWriteInProduction() throws Exception {
-        for (String body : List.of("{}", """
-                {"expectedRevision":0,"imageId":"00000000-0000-0000-0000-000000000001",
-                 "points":[{"longitude":126.9,"latitude":37.5},{"longitude":126.91,"latitude":37.51}]}
-                """)) {
-            mvc.perform(post("/api/admin/layers/1/floor-plan-corners")
-                            .contentType(MediaType.APPLICATION_JSON).content(body))
-                    .andExpect(status().isNotFound());
-            mvc.perform(post("/api/admin/layers/1/floor-plan-corners")
-                            .header(KEY_HEADER, KEY).contentType(MediaType.APPLICATION_JSON).content(body))
-                    .andExpect(status().isNotFound());
-        }
+    void mixedPublicAndAdminControllerCannotWriteWithoutTheKey() throws Exception {
+        mvc.perform(post("/api/admin/layers/1/floor-plan-corners")
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
         verifyNoInteractions(facilities, corners);
     }
 

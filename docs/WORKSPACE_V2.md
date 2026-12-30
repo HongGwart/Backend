@@ -8,15 +8,14 @@ overlapping ground paths and elevated passages belong to separate layers.
 
 ## Environment availability
 
-The `prod` profile returns 404 for `/api/admin` and every descendant, for all
-HTTP methods and regardless of the admin key. Overlayable editing therefore
-requires a non-production server. The public floor-plan-corner GET and other
-public APIs remain available in production.
+The `prod` profile serves `/api/admin` and its descendants when
+`HONGGWART_ADMIN_API_KEY` is set. Every request except a CORS preflight must
+send that value in `X-Honggwart-Admin-Key`; otherwise it returns 401. If the
+key is unset or blank, `prod` returns 404 for the whole admin namespace.
 
-Production also disables OpenAPI JSON/YAML, Swagger UI, and static resource
-mappings (including direct Swagger WebJar URLs). `HONGGWART_ADMIN_API_KEY` is
-not required in production. Local/dev admin-key authentication and Swagger
-behavior are unchanged. `docker-compose.prod.yml` selects `prod` explicitly.
+Production disables OpenAPI JSON/YAML, Swagger UI, and static resource mappings
+(including direct Swagger WebJar URLs) regardless of the key. Local/dev
+behavior is unchanged. `docker-compose.prod.yml` selects `prod` explicitly.
 
 ## Client contract
 

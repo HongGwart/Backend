@@ -1,0 +1,33 @@
+# dev 서버는 더 이상 운영하지 않는다. develop은 빌드와 테스트만 하고, 배포는 v*.*.* 태그로만 한다.
+name: Build Develop
+
+on:
+  push:
+    branches:
+      - develop
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # 체크아웃
+      - name: Checkout a Git repository
+        uses: actions/checkout@v7
+        with:
+          # 이후 단계에 인증이 필요한 Git 작업이 없다.
+          persist-credentials: false
+
+      # JDK 21 버전으로 세팅
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      # Gradlew 실행 허용
+      - name: Run chmod to make gradlew executable
+        run: chmod +x ./gradlew
+
+      # Gradle 빌드
+      - name: Build with Gradle
+        run: ./gradlew clean build

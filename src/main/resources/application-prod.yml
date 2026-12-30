@@ -14,11 +14,23 @@ spring:
       # 이 서버는 JSON API만 제공한다. Swagger WebJar의 직접 접근도 막는다.
       add-mappings: false
 
+server:
+  tomcat:
+    threads:
+      # t4g.small(2 vCPU, 1.8GiB)에서 Elasticsearch와 함께 뜬다. 기본값 200은 순간 부하 때 메모리를 과하게 쓴다.
+      max: 50
+
 logging:
   level:
     com.honggwart.map.domain.*.api.*: info
 
-# 관리자 API는 ProductionApiExposureFilter가 키 유무와 무관하게 404로 차단한다.
+# 관리자 API는 X-Honggwart-Admin-Key 헤더가 이 값과 같을 때만 열린다(AdminApiSecurityFilter).
+# 값이 비어 있으면 ProductionApiExposureFilter가 관리자 API 전체를 404로 숨긴다.
+honggwart:
+  admin:
+    api-key: ${HONGGWART_ADMIN_API_KEY:}
+
+# Swagger와 API 문서는 키와 무관하게 제공하지 않는다.
 springdoc:
   api-docs:
     enabled: false
