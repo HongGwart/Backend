@@ -25,6 +25,11 @@ public interface EdgeRepository extends JpaRepository<Edge, Long> {
             + "left join e.fromNode.layer fromOwner left join e.toNode.layer toOwner where e.layer.id = :layerId")
     List<Object[]> findEndpointOwnersByLayerId(Long layerId);
 
+    @Query("select e from Edge e join fetch e.fromNode f join fetch e.toNode t "
+            + "left join e.layer owner where (f.id in :nodeIds or t.id in :nodeIds) "
+            + "and (owner.id is null or owner.id <> :layerId)")
+    List<Edge> findForeignIncidentWithNodes(Long layerId, Collection<Long> nodeIds);
+
     List<Edge> findAllByFromNodeId(Long fromNodeId);
 
     List<Edge> findAllByToNodeId(Long toNodeId);

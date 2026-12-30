@@ -61,6 +61,8 @@ public class LayerWorkspaceController {
     @Operation(summary = "레이어 GeoJSON 스냅샷 조회")
     @ApiResponse(responseCode = "200", description = "조회 또는 처리 성공")
     @GetMapping("/{id}/snapshot") public Snapshot snapshot(@PathVariable long id, @RequestParam(required=false) Integer protocolVersion) { return service.snapshot(id,protocolVersion); }
+    @Operation(summary = "레이어 및 연결 레이어의 변경 버전 조회")
+    @GetMapping("/{id}/revision") public Revision revision(@PathVariable long id, @RequestParam(required=false) Integer protocolVersion) { return service.revision(id, protocolVersion); }
     @Operation(summary = "레이어 GeoJSON 스냅샷 저장",
             description = "GeoJSON FeatureCollection과 이미지 변환 정보를 저장합니다. expectedRevision이 현재 revision과 다르면 409를 반환합니다.")
     @ApiResponse(responseCode = "200", description = "조회 또는 처리 성공")
