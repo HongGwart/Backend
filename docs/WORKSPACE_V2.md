@@ -21,6 +21,14 @@ behavior is unchanged. `docker-compose.prod.yml` selects `prod` explicitly.
 
 - Query `/api/admin/layers?protocolVersion=2` and
   `/api/admin/layers/{id}/snapshot?protocolVersion=2`.
+- Poll `/api/admin/layers/{id}/revision?protocolVersion=2` for
+  `{layerId, revision, referenceRevisions, protocolVersion}`. It reads scalar
+  revisions without loading graph entities or image contents; compare both the
+  current and reference revisions before fetching another full snapshot.
+  The references include incoming edge owners as well as outbound endpoint
+  owners, matching the snapshot contract. Older servers may return 404, in
+  which case clients can fall back to snapshot polling. Protocol 3 preserves
+  logical-place dependencies but currently computes them through a snapshot.
 - Layer creation accepts `kind`, the existing primary building/floor fields,
   and `locations: [{buildingCode, buildingName, floor, floorOrder}]`. Shared
   layers need only `name` and `kind: "SHARED_PATHS"`.
@@ -46,6 +54,9 @@ behavior is unchanged. `docker-compose.prod.yml` selects `prod` explicitly.
 
 Images referenced from another layer remain owned and aligned there. Local
 reference visibility/opacity never belongs in the snapshot's image transforms.
+Snapshot reads project image metadata without the original bytes. Transform
+saves update only placement columns and leave the image content/hash intact.
+Unchanged graph nodes no longer trigger repeated search indexing on every save.
 
 Legacy clients can continue editing ordinary single-location layers. Mixed,
 shared, and externally connected layers (including a source drawing whose
