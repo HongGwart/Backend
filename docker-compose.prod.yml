@@ -3,11 +3,15 @@
 # logs:DescribeLogStreams 권한을 해당 로그 그룹에 부여한다. 그룹 자동 생성은 사용하지 않는다.
 # Supabase 연결은 서버 .env의 POSTGRESQL_HOST/PORT/DATABASE/USER/PASSWORD로 주입한다.
 # TLS 연결을 위해 POSTGRESQL_SSL_MODE=require로 설정한다.
-# prod는 관리자 API와 Swagger를 제공하지 않으므로 관리자 인증 키가 필요 없다.
+# 관리자 인증 키는 .env의 HONGGWART_ADMIN_API_KEY로 주입한다. 비워 두면 관리자 API 전체가 404다.
+#
+# 메모리: t4g.small(2 vCPU, 실사용 1.8GiB) 한 대에 server와 elasticsearch가 하나씩 뜨는 것을 전제로 한다.
+# mem_limit 합계(1540MiB)는 OS와 Docker 몫을 남긴 값이다. 힙을 키우려면 두 컨테이너 합계를 함께 본다.
 services:
   server:
     image: ${IMAGE_REFERENCE:?IMAGE_REFERENCE is required}
     restart: always
+    mem_limit: 640m
     ports:
       - "8080:8080"
     env_file:
@@ -18,6 +22,12 @@ services:
       SPRING_OUTPUT_ANSI_ENABLED: never
       ELASTICSEARCH_URIS: http://elasticsearch:9200
       PLACE_MODEL_ENABLED: "true"
+      # glibc가 스레드마다 만드는 malloc arena를 줄인다.
+      MALLOC_ARENA_MAX: "2"
+      JAVA_TOOL_OPTIONS: >-
+        -Xms128m -Xmx256m -XX:+UseSerialGC
+        -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=64m
+        -XX:+ExitOnOutOfMemoryError
     depends_on:
       elasticsearch:
         condition: service_healthy
@@ -34,10 +44,16 @@ services:
   elasticsearch:
     image: ${ES_IMAGE_REFERENCE:?ES_IMAGE_REFERENCE is required}
     restart: always
+    mem_limit: 900m
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
-      ES_JAVA_OPTS: -Xms512m -Xmx512m
+      # 이 서비스가 쓰지 않는 기능을 꺼서 네이티브 프로세스와 힙 사용을 줄인다.
+      xpack.ml.enabled: "false"
+      xpack.watcher.enabled: "false"
+      xpack.profiling.enabled: "false"
+      ingest.geoip.downloader.enabled: "false"
+      ES_JAVA_OPTS: -Xms320m -Xmx320m -XX:-UseG1GC -XX:+UseSerialGC
     volumes:
       - esdata:/usr/share/elasticsearch/data
     healthcheck:
