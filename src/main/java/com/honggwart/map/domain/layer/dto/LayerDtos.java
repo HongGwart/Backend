@@ -81,6 +81,7 @@ public final class LayerDtos {
     public record ImageTransform(UUID id, double opacity, double scale, double rotation,
                                  double x, double y, int naturalWidth, int naturalHeight,
                                  Map<String,Object> geo) {}
+    public record Revision(long layerId, long revision, Map<Long,Long> referenceRevisions, int protocolVersion) {}
     public record ImageMeta(UUID id, String name, String contentType, long sizeBytes,
                             String contentHash, String contentUrl, double opacity,
                             double scale, double rotation, double x, double y,

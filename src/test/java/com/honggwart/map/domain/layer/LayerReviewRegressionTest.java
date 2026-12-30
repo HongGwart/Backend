@@ -77,6 +77,11 @@ class LayerReviewRegressionTest extends IntegrationTest {
             Snapshot sharedSnapshot = service.saveSnapshot(shared.id(), request(shared.revision(),
                     collection(point(localId, 126.921, 37.551), line), shared.defaultLocation(),
                     Map.of(floor.id(), floorSnapshot.revision())));
+            assertThat(service.revision(shared.id(), 2).referenceRevisions())
+                    .isEqualTo(sharedSnapshot.referenceRevisions());
+            assertThat(service.revision(floor.id(), 2).referenceRevisions())
+                    .isEqualTo(service.snapshot(floor.id(), 2).referenceRevisions())
+                    .containsEntry(shared.id(), sharedSnapshot.revision());
             Map<String, Object> savedLine = features(sharedSnapshot).stream()
                     .filter(f -> "LineString".equals(map(f.get("geometry")).get("type"))).findFirst().orElseThrow();
             long edgeId = ((Number) ((List<?>) metadata(savedLine).get("segmentEdgeIds")).getFirst()).longValue();
