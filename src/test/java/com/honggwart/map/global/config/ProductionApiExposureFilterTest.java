@@ -8,11 +8,11 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 class ProductionApiExposureFilterTest {
-    private final ProductionApiExposureFilter filter = new ProductionApiExposureFilter();
+    private final ProductionApiExposureFilter filter = new ProductionApiExposureFilter("");
 
     @ParameterizedTest
     @ValueSource(strings = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"})
-    void blocksEveryMethodEvenWithAnAdminKey(String method) throws Exception {
+    void hidesAdminApiForEveryMethodWhenNoKeyIsConfigured(String method) throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest(method, "/api/admin/layers");
         request.addHeader("X-Honggwart-Admin-Key", "secret");
         assertBlocked(request);
@@ -44,6 +44,24 @@ class ProductionApiExposureFilterTest {
         filter.doFilter(new MockHttpServletRequest("GET", path), response,
                 (req, res) -> response.setStatus(204));
         assertThat(response.getStatus()).isEqualTo(204);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/admin/layers", "/api/%61dmin/layers"})
+    void leavesAdminPathsToTheKeyCheckWhenAKeyIsConfigured(String path) throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        new ProductionApiExposureFilter("secret").doFilter(new MockHttpServletRequest("GET", path), response,
+                (req, res) -> response.setStatus(204));
+        assertThat(response.getStatus()).isEqualTo(204);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/v3/api-docs", "/swagger-ui/index.html"})
+    void hidesDocumentationEvenWhenAKeyIsConfigured(String path) throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        new ProductionApiExposureFilter("secret").doFilter(new MockHttpServletRequest("GET", path), response,
+                (req, res) -> { throw new AssertionError("Documentation request reached the application"); });
+        assertThat(response.getStatus()).isEqualTo(404);
     }
 
     private void assertBlocked(MockHttpServletRequest request) throws Exception {
